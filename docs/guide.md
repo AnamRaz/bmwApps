@@ -89,13 +89,16 @@ They fill up towards the shift point, then everything flashes until the revs fal
 
 ### Fuel and range
 
-![Fuel level and range under the left line](images/fuel-range.png)
+![The range, and below it the fuel: ten cells from a red E to a blue F, and 64 %](images/fuel-range.png)
 
-A row under the left panel for setups that don't show fuel or range elsewhere. Under **Engine, "Fuel and range, bottom left"**:
+The range, and below it the fuel as ten cells from E to F with the level in percent. The cells turn yellow from 20 % and red from 12 %.
+Under **Engine, "Fuel and range, bottom left"**:
 
-- **Where not shown already** (default): only what is missing. Track day has the fuel level on the right, so only the range is added.
+- **Where not shown already** (default): the range if no gauge shows it, the cells if none of the four bars on the right is the fuel level.
 - **Always**: both, in every look.
 - **Off**: never.
+
+With "Leave BMW's bottom strip clear" both stand in one line. The percentage needs your tank's size: **Engine, Fuel tank**.
 
 ### 48 V battery
 
@@ -241,7 +244,7 @@ along when you change a red limit. These colours don't replace BMW's warnings.
 | Units, Pressures, Power | US, UK or metric; psi or bar; hp, PS or kW. |
 | Clock, Time zone | 12 or 24 hours. The car's clock runs on UTC, so pick your zone. |
 | Big number in the middle | Speed, gear, or as the look has it. |
-| Updates a second | 30 is the default. Choose fewer if the cluster ever flickers or drops out. |
+| Updates a second | 30 is the default, and the most the cluster takes. Choose fewer if it ever flickers or drops out. The rev counter moves at every frame of the display either way. |
 | Needle sweep at the start | The needle runs to the end and back once when the car starts. |
 | Turn signals next to the rev counter | See [Turn signals](#turn-signals). |
 | Cruise control under the speed | See [Cruise control](#cruise-control). |

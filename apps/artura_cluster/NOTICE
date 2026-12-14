@@ -13,6 +13,11 @@ Besides its own code, the app ships with:
    Redline app; the boost, baro and intake reads come from its car_vitals and the 48 V battery read from its eDrive
    app; the tyre pressure limits and the psi scale of the boost signal from Redline and car_vitals, same licence. Its licence is reproduced below.
 
+   Changed here: car.js can also ask for a value between the car's messages, and the settings page pauses between frames
+   (mgu.js, display.js). The second follows JittersCluster 1.3.8 (MIT, Copyright (c) 2026 Jitters and bimmer-lab,
+   https://github.com/Jitters0/JittersCluster), as does the idea of moving the needle along a path in the cluster's own time
+   (glide.js), which is written anew. Licence text as below.
+
 2. cluster_render_client.js: Mozilla Public License 2.0, Copyright (C) 2026 Robert Nisipeanu.
    Unmodified copy from https://github.com/robertnisipeanu/idrive-apps (native/cluster-render).
    The MPL text: https://mozilla.org/MPL/2.0/

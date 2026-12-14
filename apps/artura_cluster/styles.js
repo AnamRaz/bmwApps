@@ -6,6 +6,7 @@
  *   tail, head   the rev arc where it starts and at the needle        hot    past the redline
  *   speed, gear  the big digits                                       cold   still warming up: BMW M's light blue
  *   go           cruise control holding the speed
+ *   empty, full  the fuel bar's E and F: BMW M's red and light blue, in every scheme
  *   alt          a second accent; stripe: the three palette places of the M stripe by the mode name
  *   lights       the three groups of shift lights (left, middle, right; or outside in)
  */
@@ -13,7 +14,7 @@ const WHITE = [244, 246, 248], RED = [255, 46, 38];
 const M1 = [79, 180, 255], M2 = [38, 84, 228], M3 = [232, 38, 45];      // BMW M: light blue, dark blue, red
 const BASE = {
     line: [112, 116, 122], alt: WHITE, text: WHITE, hot: RED, cold: M1,
-    warn: [255, 208, 0], go: [64, 220, 104], speed: WHITE, gear: WHITE, bar: [226, 222, 212], stripe: null,
+    warn: [255, 208, 0], go: [64, 220, 104], empty: M3, full: M1, speed: WHITE, gear: WHITE, bar: [226, 222, 212], stripe: null,
 };
 const S = (o) => Object.assign({}, BASE, o);
 

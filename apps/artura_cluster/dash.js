@@ -4,8 +4,8 @@
  *
  * At most 10 layers: a black backdrop, the rev counter, the shift lights, the bars, the left panel, the static
  * picture, the digits, the Track look's power bar, and two small ones for the turn signals. What moves is sent as one small "animate" message a layer:
- * the cluster then slides from the old value to the new one by itself, at its own frame rate, over about the time
- * until the next value is due. Text is redrawn into the static picture a few hundred bytes at a time.
+ * the cluster then slides from the old value to the new one by itself, at its own frame rate, over a little more than
+ * the time until the next value is due. The rev counter, which moves the most, follows paths in time (revs, glide.js). Text is redrawn into the static picture a few hundred bytes at a time.
  *
  * Every timer and callback runs in guard(): an uncaught exception would end the app, and the car removes an app
  * that keeps ending. Plain Node 8 (the car runs 8.16.2).
@@ -19,15 +19,20 @@ const gauges = require('./gauges');
 const shaders = require('./shaders');
 const options = require('./options');
 const tz = require('./tz');
+const { now: time } = require('./clock');
+const { Glide } = require('./glide');
 
 const isNum = gauges.isNum;
 const Z = { back: 0, dial: 10, lamps: 11, bars: 12, left: 13, pow: 14, turnL: 15, turnR: 15, art: 20, digits: 30 };
-const SLIDE_MIN = 30, SLIDE_MAX = 160;                     // ms a value takes to its new place
+const SLIDE_MIN = 40, SLIDE_MAX = 320, SLIDE_LONG = 1.2;   // ms a value takes to its new place: a little longer than until the next, so it never stands still in between
+const LATE = 17;                                           // ms until cluster-render has passed a message on, on average (it does so 30 times a second)
+const CLOCK_OLD = 60000, CLOCK_OLDEST = 600000;            // the rev counter's clock is set again after this: while it rests, and in any case
 const KNOWN_MODE_LATE = 4000;                              // no drive mode from the car by then: Comfort
 const BLINK_MS = 60;                                       // past the shift point: lamps on and off, 8 times a second
 const TURN_MS = 640, TURN_ON = 335;                        // a turn signal's flash, as BMW's cluster has it (measured on a G05 by idv7lol)
 // towards full boost: from this part of it on, the chevrons move one step in ms and are this bright
 const SURGE = [{ from: 0, ms: 0, show: 0 }, { from: 0.7, ms: 800, show: 0.4 }, { from: 0.82, ms: 420, show: 0.7 }, { from: 0.92, ms: 190, show: 1 }];
+const CLOCK = { property: 'uniform', name: 'u_clk', loop: true, keys: [[0, 0], [3600000, 3600]] };
 const c01 = (c) => c.map((v) => v / 255);
 
 class Dash {
@@ -42,8 +47,9 @@ class Dash {
         this.preview = null;                               // { mode, until }: the settings page shows another mode for a while
         this.statusFns = []; this.lastStatus = '';
         this.states = {}; this.drops = []; this.sent = 0; this.rate = 0;
+        this.count = { revs: 0, ticks: 0, late: 0, at: time() };
         this.noRamp = 0;                                   // animations refused; from the third on, values are set directly
-        this.t0 = Date.now();
+        this.t0 = time();
     }
 
     start() {
@@ -53,13 +59,14 @@ class Dash {
         ['_write'].forEach((n) => { const f = c[n].bind(c); c[n] = (m) => { this.sent++; return f(m); }; });   // messages a second, for the status line
         c.on('ready', () => this.guard('ready', () => { this.log.info('cluster-render ready'); this.status(); }));
         c.on('disconnected', () => this.guard('disconnected', () => this.lost()));
-        c.on('layer', (ref, state, reason) => { if (this.states[ref] !== state) { this.states[ref] = state; if (reason) this.log.info('layer ' + ref + ' ' + state + ': ' + reason); this.status(); } });
+        c.on('layer', (ref, state, reason) => { if (this.states[ref] !== state) { this.states[ref] = state; if (state === 'shown') this.guard('clock', () => this.setClock(ref)); if (reason) this.log.info('layer ' + ref + ' ' + state + ': ' + reason); this.status(); } });
         c.on('refused', (op, ref, reason) => this.guard('refused', () => {
             this.log.warn('cluster-render refused ' + op + ' ' + ref + ': ' + reason);
             if (op === 'animate' && Object.keys(this.live).some((n) => this.live[n].ref === ref) && ++this.noRamp === 3) this.steps();
         }));
         c.on('error', (e) => this.log.warn('cluster-render: ' + e));
         c.connect();
+        this.feed.car.onSample(() => this.guard('revs', () => this.revs(true)));
         this.feed.onMode(() => this.guard('mode', () => { this.preview = null; this.refresh(); }));   // a real change ends a preview
         this.feed.turnFns.push(() => this.guard('turn signal', () => this.indicate()));
         this.feed.nightFns.push(() => this.guard('night', () => this.refresh()));
@@ -112,13 +119,13 @@ class Dash {
 
     /* ---------- what to show ---------- */
     mode() {
-        if (this.preview && Date.now() < this.preview.until) return this.preview.mode;
+        if (this.preview && time() < this.preview.until) return this.preview.mode;
         const pin = this.get('follow');
         if (pin !== 'auto') return pin;
         return this.feed.mode || 'comfort';
     }
     /** Shows a drive mode's look for a while, from the settings page. */
-    show(mode, ms) { this.preview = { mode, until: Date.now() + (ms || 15000) }; this.guard('preview', () => this.refresh()); }
+    show(mode, ms) { this.preview = { mode, until: time() + (ms || 15000) }; this.guard('preview', () => this.refresh()); }
     lookOf(mode) { return this.get(styles.key('look', mode)); }
     colourOf(mode) { const c = this.get(styles.key('colour', mode)); return c === 'own' ? styles.OWN[this.lookOf(mode)] || 'amber' : c; }
 
@@ -146,7 +153,7 @@ class Dash {
         const mode = this.mode(), look = this.lookOf(mode), f = this.feed;
         if (f.drop() || look === 'off') { if (this.shown || Object.keys(this.live).length) this.clear(); this.shown = null; this.want = look; this.status(); return; }
         if (f.hold()) { this.status(); return; }
-        if (!f.mode && this.get('follow') === 'auto' && !this.preview && Date.now() - this.t0 < KNOWN_MODE_LATE && !f.demo()) { this.status(); return; }
+        if (!f.mode && this.get('follow') === 'auto' && !this.preview && time() - this.t0 < KNOWN_MODE_LATE && !f.demo()) { this.status(); return; }
         const red = this.redline(), s = this.shown, bright = this.bright();
         if (s && s.mode === mode && s.look === look && s.red === red && s.bright === bright) return;
         this.build(mode, look, red);
@@ -170,11 +177,11 @@ class Dash {
         this.kept[name] = true;
         return x;
     }
-    set(x, name, v) {
+    set(x, name, v, type) {
         const k = v.join(' ');
         if (x.last[name] === k) return;
         x.last[name] = k;
-        this.client.uniform(x.ref, name, v);
+        this.client.uniform(x.ref, name, v, type ? { type } : undefined);
     }
     asset(name, w, h, format, px) {
         if (!this.assets[name]) this.assets[name] = this.client.asset({ target: 'panel', format, w, h, sampling: 'nearest' });
@@ -183,7 +190,7 @@ class Dash {
     }
 
     build(mode, look, red) {
-        const t0 = Date.now(), c = this.client, colour = this.colourOf(mode), bright = this.bright(), sc = styles.scheme(look, colour, bright);
+        const t0 = time(), c = this.client, colour = this.colourOf(mode), bright = this.bright(), sc = styles.scheme(look, colour, bright);
         this.art.clear(0, 0, scene.W, scene.H);
         const zones = this.zones(red), s = scene.build(this.art, {
             look, mode, feed: this.feed, get: (k) => this.get(k), units: this.units(), scheme: sc, zones, max: this.scaleMax(),
@@ -199,11 +206,12 @@ class Dash {
         s.cells.forEach((k) => { k.last = k.key(); k.at = t0; k.draw(this.art); });
         const aa = this.asset('art', W, H, 'r8', this.art.px);
         const pal = Buffer.alloc(64, 255);
-        ['line', 'alt', 'text', 'accent', 'hot', 'gear', 'warn', 'cold', 'go'].forEach((n, i) => sc[n].forEach((v, k) => { pal[i * 4 + k] = v; }));
+        ['line', 'alt', 'text', 'accent', 'hot', 'gear', 'warn', 'cold', 'go', 'empty', 'full'].forEach((n, i) => sc[n].forEach((v, k) => { pal[i * 4 + k] = v; }));
         const pa = this.asset('pal', 16, 1, 'rgba8', pal);
 
         const main = s.dial || s.strip;
-        this.layer('dial', main, main.fs, ring);
+        const dial = this.layer('dial', main, main.fs, ring);
+        if (!dial.glide) { dial.glide = new Glide(); dial.pathAt = 0; this.setClock(dial.ref); }
         if (s.lamps) this.layer('lamps', s.lamps, s.lamps.fs, { u_a: c01(sc.lights[0]), u_b: c01(sc.lights[1]), u_c: c01(sc.lights[2]), u_flash: [0] });
         const heat = { u_warn: c01(sc.warn), u_hot: c01(sc.hot) };
         if (s.bars) this.layer('bars', s.bars, s.bars.fs, s.bars.heat ? heat : {});
@@ -225,7 +233,7 @@ class Dash {
             panel === 'list' ? styles.SLOTS.slice(6).map((k) => this.get(k)) : []);
         const peaks = panel === 'perf' || panel === 'gforce' || ids.some((id) => /^peak/.test(id));     // the BC button is only read while it has something to clear
         this.feed.need(gauges.needs(ids).concat(this.get('show48') ? ['b48', 'b48a'] : [], peaks && this.get('bcReset') ? ['bc'] : []));
-        this.log.info('showing ' + mode + ': ' + look + ', ' + colour + ', ' + Object.keys(this.live).length + ' layers, drawn in ' + (Date.now() - t0) + ' ms');
+        this.log.info('showing ' + mode + ': ' + look + ', ' + colour + ', ' + Object.keys(this.live).length + ' layers, drawn in ' + Math.round(time() - t0) + ' ms');
         if (first && this.get('sweep')) this.sweep();
         this.tick();
         this.status();
@@ -236,9 +244,10 @@ class Dash {
         this.swept = true;
         const v = this.feed.num('speed');
         if (isNum(v) && v > 3) return;
-        this.sweeping = Date.now() + 1500;
-        const anim = this.client.animate(this.live.dial.ref, { property: 'uniform', name: 'u_val', keys: [[0, 0, 0, 0], [650, 1, 1, 0], [800, 1, 1, 0], [1450, 0, 0, 0]] });
-        this.live.dial.slide = { from: [0, 0, 0], to: [0, 0, 0], at: this.sweeping - SLIDE_MAX, ms: 0, anim };      // then it glides from zero to the revs
+        const x = this.live.dial, now = time();
+        this.sweeping = now + 1500;
+        x.glide.p = { t: now / 1000, k: [0.65, 0.8, 1.45], v: [0, 1, 1, 0] }; x.glide.last = { v: 0, t: now / 1000 }; x.rev = 0;      // then it glides from zero to the revs
+        this.path(x);
     }
 
     /* ---------- moving ---------- */
@@ -248,11 +257,39 @@ class Dash {
         this.timer = setInterval(() => this.guard('tick', () => this.tick()), this.step);
     }
     /**
+     * The rev counter follows the car's revs on paths in time (glide.js), read off a clock the cluster runs by itself: it
+     * moves at every frame the display draws, however seldom values come. sample: called as the car sends one, so it goes out at once.
+     */
+    revs(sample) {
+        const x = this.live.dial, s = this.shown, now = time();
+        if (!s || !x || this.sweeping > now || (sample && now - x.pathAt < this.step * 0.6)) return;
+        const rpm = this.feed.num('rpm'), v = Math.round(Math.max(0, Math.min(1, (rpm || 0) / this.scaleMax())) * 1e4) / 1e4, g = x.glide;
+        if (this.noRamp >= 3) { this.set(x, 'u_path', [0, 1, 2, 3, v, v, v, v], 'vec4'); return; }
+        if (x.rev === undefined || Math.abs(v - x.rev) >= 0.0008) { x.rev = v; x.revAt = now; this.count.revs++; g.to(v, now / 1000); }
+        else if (!g.ends() && now - x.revAt > Math.max(200, g.gap * 2400)) g.settle(now / 1000);
+        else return;
+        this.path(x, now);
+    }
+    /** Sends the rev counter's path, in its clock's time. */
+    path(x, now) {
+        const p = x.glide.p, r = (v) => Math.round(v * 1e4) / 1e4;
+        x.pathAt = now || time();
+        this.set(x, 'u_path', [((p.t - x.clockAt / 1000) % 3600 + 3600) % 3600].concat(p.k, p.v).map(r), 'vec4');
+    }
+    /** Starts the rev counter's clock, again if it runs: when its layer comes on, and now and then, as the car's clocks may be corrected. */
+    setClock(ref) {
+        const x = this.live.dial;
+        if (!x || x.ref !== ref || this.noRamp >= 3) return;
+        x.clock = this.client.animate(x.ref, Object.assign({ anim: x.clock || 0 }, CLOCK));
+        x.clockAt = time() + LATE; x.wall = Date.now() - time();
+        if (x.glide.p) this.path(x);
+    }
+    /**
      * Slides uniform u_val of a layer to vals: the cluster plays the ramp by itself from where it is now, over the
-     * time since the last value, so it arrives as the next one is due. Values closer than eps to the last are not sent.
+     * time since the last value and a little more, so it still moves as the next one comes. Values closer than eps to the last are not sent.
      */
     slide(name, vals, eps) {
-        const x = this.live[name], now = Date.now();
+        const x = this.live[name], now = time();
         if (!x) return;
         const p = x.slide, r = (v) => Math.round(v * 1e4) / 1e4;
         vals = vals.map(r);
@@ -260,9 +297,9 @@ class Dash {
         if (this.noRamp >= 3) { x.slide = { from: vals, to: vals, at: now, ms: 0, anim: 0 }; this.client.uniform(x.ref, 'u_val', vals); return; }
         let from = vals, ms = 0;
         if (p) {
-            const t = p.ms ? Math.min(1, (now - p.at) / p.ms) : 1;
+            const t = p.ms ? Math.min(1, (now + LATE - p.at) / p.ms) : 1;
             from = p.from.map((v, i) => v + (p.to[i] - v) * t);
-            ms = Math.max(SLIDE_MIN, Math.min(SLIDE_MAX, now - p.at));
+            ms = Math.max(SLIDE_MIN, Math.min(SLIDE_MAX, Math.round((now - p.at) * SLIDE_LONG)));
         }
         const keys = ms ? [[0].concat(from.map(r)), [ms].concat(vals)] : [[0].concat(vals)];
         const anim = this.client.animate(x.ref, { property: 'uniform', name: 'u_val', anim: p ? p.anim : 0, keys });
@@ -271,7 +308,7 @@ class Dash {
     /** This cluster-render plays no animations: from now on every value is set directly, a step at a time. */
     steps() {
         this.log.warn('cluster-render plays no animations here: the needles move in steps');
-        Object.keys(this.live).forEach((n) => { const x = this.live[n]; if (x.slide) { this.client.stop(x.ref, x.slide.anim); x.slide = null; } ['turn', 'fade', 'blink'].forEach((k) => { if (x[k]) this.client.stop(x.ref, x[k]); x[k] = 0; }); x.full = 0; });
+        Object.keys(this.live).forEach((n) => { const x = this.live[n]; if (x.slide) { this.client.stop(x.ref, x.slide.anim); x.slide = null; } ['turn', 'fade', 'blink', 'clock'].forEach((k) => { if (x[k]) this.client.stop(x.ref, x[k]); x[k] = 0; }); x.full = 0; });
     }
     /**
      * Towards full boost, chevrons run through the boost bar (and the Performance panel's): slow and faint from 70 % of the
@@ -302,7 +339,7 @@ class Dash {
      * own above ours, so neither hides the other. Hazards flash both.
      */
     indicate(now) {
-        const side = this.feed.turn(), t = now || Date.now();
+        const side = this.feed.turn(), t = now || time();
         if (side !== this.side) { this.side = side; this.sideAt = t; }
         [['turnL', 'left'], ['turnR', 'right']].forEach((p) => {
             const x = this.live[p[0]], on = side === p[1] || side === 'both';
@@ -314,13 +351,16 @@ class Dash {
         });
     }
     tick() {
-        const s = this.shown, now = Date.now();
+        const s = this.shown, now = time();
         if (!s || !this.live.dial) return;
-        const f = this.feed, sc = s.sc, d = f.car.data(), rpm = isNum(d.rpm) ? d.rpm : 0, max = this.scaleMax();
+        const f = this.feed, sc = s.sc, d = f.car.data(), rpm = isNum(d.rpm) ? d.rpm : 0;
         this.n = (this.n || 0) + 1;
         const slowTurn = this.n % Math.max(1, Math.round(100 / this.step)) === 0;       // about 10 times a second
+        const late = now - (this.tickAt || now);
+        this.tickAt = now; this.count.ticks++; this.count.late = Math.max(this.count.late, late);
         const load = this.get('powerArc') ? Math.max(0, Math.min(1, f.num('load') || 0)) : 0;
-        if (!(this.sweeping > now)) this.slide('dial', [Math.max(0, Math.min(1, rpm / max)), sc.dial ? Math.round(load * 100) / 100 : 0, 0], 0.0008);
+        this.revs();
+        if (slowTurn && sc.dial && !(this.sweeping > now)) this.slide('dial', [0, Math.round(load * 100) / 100, 0], 0.004);
 
         // the shift point: the lamps fill up to it, then everything flashes until the revs fall
         const point = s.red - this.get('shiftBefore'), from = point * 0.62;
@@ -376,7 +416,8 @@ class Dash {
             this.art.clip = [c.x, c.y, c.x + c.w, c.y + c.h];
             c.draw(this.art);
             this.art.clip = [0, 0, scene.W, scene.H];
-            this.client.pixels(this.assets.art, [{ x: c.x, y: c.y, w: c.w, h: c.h }], this.art.rows(c.x, c.y, c.w, c.h));
+            const x = c.x & ~3, w = Math.min(scene.W, c.x + c.w + 3 & ~3) - x;      // whole words a line (scene.js ALIGN); what is beside the cell goes along
+            this.client.pixels(this.assets.art, [{ x, y: c.y, w, h: c.h }], this.art.rows(x, c.y, w, c.h));
         }
         this.cellAt = ((this.cellAt || 0) + 1) % sc.cells.length;
     }
@@ -384,15 +425,30 @@ class Dash {
     /* ---------- housekeeping ---------- */
     second() {
         this.rate = this.sent; this.sent = 0;
-        if (this.preview && Date.now() >= this.preview.until) { this.preview = null; this.shown = this.shown && this.mode() === this.shown.mode ? this.shown : null; }
+        if (this.preview && time() >= this.preview.until) { this.preview = null; this.shown = this.shown && this.mode() === this.shown.mode ? this.shown : null; }
         const L = this.feed.learnt, kept = this.ctx.settings.get('_boost') || {};
         if (L.bar && (L.full !== kept.full || !(Math.abs(L.bar - kept.bar) < 0.02))) this.ctx.settings.set('_boost', { bar: L.bar, full: L.full });
-        this.feed.peaks(this.feed.car.data(), Date.now());
+        this.feed.peaks(this.feed.car.data(), time());
+        this.measure();
+        const x = this.live.dial, now = time();
+        if (x && x.clockAt && (Math.abs(Date.now() - now - x.wall) > 50 || now - x.clockAt > (x.glide.ends() ? CLOCK_OLD : CLOCK_OLDEST))) this.setClock(x.ref);
         this.refresh();
+    }
+    /** Every ten seconds while the revs move: how often the car sends them, and whether the app keeps up. In the log and on the settings page. */
+    measure() {
+        const c = this.count, s = (time() - c.at) / 1000;
+        if (s < 10) return;
+        this.revRate = c.revs / s > 2 ? Math.round(c.revs / s) : 0;
+        if (this.revRate && !(time() - this.measuredAt < 60000)) {
+            this.measuredAt = time();
+            this.log.info('revs: ' + (c.revs / s).toFixed(1) + ' new values a second, ' + (c.ticks / s).toFixed(1) + ' updates a second of ' + Math.round(1000 / this.step) + ', longest pause ' + Math.round(c.late) + ' ms; read by asking: ' + this.feed.car.polled('statusEngineSpeed2'));
+        }
+        this.count = { revs: 0, ticks: 0, late: 0, at: time() };
+        this.status();
     }
     /** The cluster service went away. Twice in a minute: send less often until the next start. */
     lost() {
-        const now = Date.now();
+        const now = time();
         this.states = {};
         this.drops = this.drops.filter((t) => now - t < 60000).concat([now]);
         if (this.drops.length >= 2 && !this.calm && !this.feed.drop()) { this.calm = true; this.log.warn('cluster-render went away twice in a minute: 20 updates a second from now on'); this.arm(); }
@@ -410,7 +466,7 @@ class Dash {
         const f = this.feed, n = Object.keys(this.live).length, up = Object.keys(this.states).filter((r) => this.states[r] === 'shown').length;
         const s = !this.client || !this.client.ready ? 'Waiting for Cluster Render (install it from the Store)'
             : f.drop() || f.hold() ? 'Waiting: the car is switching on or off' : !this.shown ? (this.want === 'off' ? "BMW's own cluster in this mode" : 'Waiting for the drive mode')
-                : styles.MODE_NAMES[this.shown.mode] + ' · ' + styles.LOOKS[this.shown.look] + ' · ' + Math.min(up, n) + ' of ' + n + ' layers' + (this.calm ? ' · calm' : '');
+                : styles.MODE_NAMES[this.shown.mode] + ' · ' + styles.LOOKS[this.shown.look] + ' · ' + Math.min(up, n) + ' of ' + n + ' layers' + (this.revRate ? ' · revs ' + this.revRate + ' times a second' : '') + (this.calm ? ' · calm' : '');
         if (s === this.lastStatus) return;
         this.lastStatus = s;
         this.statusFns.forEach((fn) => fn(s));

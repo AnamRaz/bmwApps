@@ -54,6 +54,8 @@ function gearText(d, prog) {
 /**
  * A baked font as rows of glyphs on a shared baseline, for the digits shader: h high each, tall in all. A glyph's x is
  * its place in the row plus ROW for every row above it (the cluster takes pictures up to 2048 pixels wide).
+ * ALIGN: the cluster's graphics read each line of a one-byte picture from the next multiple of 4 bytes. With any other
+ * width every line starts a little further off, and the picture falls apart into slanted stripes (seen on a car).
  */
 const ROW = 4096, WIDEST = 2048;
 const sheets = {};
@@ -69,6 +71,7 @@ function sheet(name) {
         at[c] = { x: pen + row * ROW, w: gw, ox: f.glyphs[c][4], adv: f.glyphs[c][6] };
         pen += gw + 1; w = Math.max(w, pen);
     });
+    w = Math.min(WIDEST, Math.ceil(w / 64) * 64);          // whole words a line: see ALIGN
     const tall = h * (row + 1), px = Buffer.alloc(w * tall);
     codes.forEach((c) => {
         const g = f.glyphs[c], r = Math.floor(at[c].x / ROW), x = at[c].x - r * ROW;
@@ -323,22 +326,32 @@ function build(art, o) {
         slots.slice(6).filter((id) => LIST[id]).forEach((id, i) => line(id, LIST[id].tag, (track ? 258 : 250) + i * 66, i));
     }
 
-    /* ---------- fuel and range under the left line, for displays that don't have them ---------- */
+    /* ---------- fuel and range under the left line: the range, and below it the fuel as a row of cells from E to F ---------- */
+    // "auto": what the setup doesn't show elsewhere; a number or a small bar elsewhere doesn't replace the cells, one of the four bars does
     const row = get('fuelRow'), seen = slots.slice(0, 6).concat(o.panel === 'list' ? slots.slice(6) : [], o.panel === 'trip' ? ['range'] : []);
-    const fuel = row === 'on' || (row === 'auto' && seen.indexOf('fuel') < 0), far = row === 'on' || (row === 'auto' && seen.indexOf('range') < 0);
-    if (fuel || far) icons.draw(art, 'fuel', 258, 642, 24, PAL.DIM);
-    if (fuel) {
-        cell('fuelRow', 274, 632, 160, 24, 1000, keyOf('fuel'), (a) => {
-            const r = read('fuel', feed, get, u);
-            a.rrect(277, 636, 84, 13, 2, PAL.LINE, 0.9, 1.5);
-            if (r.value !== null) a.rrect(279, 638, Math.max(2, 80 * r.frac), 9, 1, tone(r.state));
-            value('fuel', 370, 652, a, 'md', 'left');
-        });
-    }
+    const far = row === 'on' || (row === 'auto' && seen.indexOf('range') < 0), fuel = row === 'on' || (row === 'auto' && slots.slice(0, 4).indexOf('fuel') < 0);
+    const two = far && fuel && strip;                     // two lines, where BMW's strip is ours; else side by side
     if (far) {
-        const x = fuel ? 444 : 278;
-        label('RANGE', x, 650, { align: 'left' });
-        cell('rangeRow', x + 54, 630, 92, 30, 1000, keyOf('range'), (a) => value('range', x + 56, 652, a, 'md', 'left'));
+        icons.draw(art, 'fuel', 258, 642, 24, PAL.DIM);
+        const x = fuel && !two ? 276 : 332;
+        if (x === 332) label('RANGE', 278, 650, { align: 'left' });
+        cell('rangeRow', x - 2, 630, 94, 30, 1000, keyOf('range'), (a) => value('range', x, 652, a, 'md', 'left'));
+    }
+    if (fuel) {
+        // E, F and the number are as tall as the cells; under the range, the E stands exactly below the pump
+        const x0 = two ? 263 : far ? 394 : 294, y = two ? 686 : 642, n = 10, cw = far && !two ? 9 : 17, gap = 3, x1 = x0 + n * (cw + gap) - gap;
+        if (!far) icons.draw(art, 'fuel', 258, y, 24, PAL.DIM);
+        art.text('md', 'E', x0 - 18, y + 10, PAL.EMPTY);
+        cell('fuelRow', x0 - 2, y - 12, x1 - x0 + 98, 24, 1000, keyOf('fuel'), (a) => {
+            const r = read('fuel', feed, get, u), lit = r.value === null ? 0 : r.frac * n;
+            for (let i = 0; i < n; i++) {
+                const x = x0 + i * (cw + gap), part = Math.max(0, Math.min(1, lit - i));
+                a.rrect(x, y - 10, cw, 20, 2, PAL.LINE, 0.45);
+                if (part > 0.04) a.rrect(x, y - 10, Math.max(2, cw * part), 20, 2, tone(r.state));
+            }
+            a.text('md', 'F', x1 + 5, y + 10, PAL.FULL);
+            value('fuel', x1 + 26, y + 10, a, 'md', 'left');
+        });
     }
 
     /* ---------- the corners: the outside temperature and the time, where the Artura has its H and P selectors ---------- */

@@ -3,7 +3,7 @@
  * shaders.js - the fragment shaders, GLSL ES 1.00. v_uv is (0,0) at a layer's top left.
  *
  * Never name a uniform u_v, u_m, u_p, u_mv, u_mvp or u_normal: cluster-render fills those with its own matrices.
- * Each moving layer takes one uniform, u_val, that the cluster animates by itself between the values we send
+ * Each moving layer but the rev counter (PATH) takes one uniform, u_val, that the cluster animates by itself between the values we send
  * (dash.js glide), so needles and bars move at the display's own frame rate whatever the data rate is.
  * The layers are small and the arithmetic short on purpose: the cluster's GPU also draws BMW's own maps.
  */
@@ -38,6 +38,24 @@ vec3 zone(vec3 c, float a, float e) { return mix(mix(c, u_warn, from(u_yel, a, e
 float slant(float x) { return smoothstep(0.18, 0.26, abs(fract(x / 18.0) - 0.5)); }
 `;
 
+/**
+ * The revs as a path in time (glide.js): u_path[0] = (its start, then three times after it), u_path[1] = the value at each.
+ * u_clk is seconds on a clock the cluster runs by itself, 0..3600 and again. A clock far off the path (not started yet):
+ * the value the path goes to, so the needle steps but is never wrong.
+ */
+const PATH = `uniform vec4 u_path[2];
+uniform float u_clk;
+float revs() {
+    vec4 t = u_path[0], v = u_path[1];
+    float s = u_clk - t.x;
+    if (s < -1800.0) s += 3600.0;
+    if (s < -0.25) return v.z;
+    if (s < t.y) return v.x + (v.y - v.x) * max(-1.0, s / max(t.y, 0.001));
+    if (s < t.z) return v.y + (v.z - v.y) * (s - t.y) / max(t.z - t.y, 0.001);
+    return v.z + (v.w - v.z) * min(1.0, (s - t.z) / max(t.w - t.z, 0.001));
+}
+`;
+
 /** Black behind everything, with a window (x0, y0, x1, y1 in pixels) BMW's own gear letter shows through. */
 function backdrop(w, h, hole) {
     return HEAD + `
@@ -55,12 +73,13 @@ uniform sampler2D u_pal;
 void main() {
     float b = floor(texture2D(u_art, v_uv).r * 255.0 + 0.5);
     float i = floor(b / 16.0);
+    if (b - i * 16.0 < 0.5) { gl_FragColor = vec4(0.0); return; }           // most of it: nothing there, so no second read
     vec3 c = texture2D(u_pal, vec2((i + 0.5) / 16.0, 0.5)).rgb;
     gl_FragColor = vec4(c, (b - i * 16.0) / 15.0);
 }`;
 
 /**
- * The round dials. u_val = (rpm, power, 0), each 0..1 of its scale. d: { w, h, cx, cy, r, look, arc }.
+ * The round dials. The revs come as a path (PATH); u_val = (0, power, 0), 0..1 of its scale. d: { w, h, cx, cy, r, look, arc }.
  * The rpm ring runs 270 degrees from lower left; the power arc closes the gap at the bottom.
  */
 function dial(d) {
@@ -108,7 +127,7 @@ function dial(d) {
         c = mix(c, vec3(1.0), bar); al = max(al, bar);`,
     }[d.look];
     const arc = !d.arc ? '' : `
-    if (p.y > 0.0) {
+    if (p.y > 0.0 && r > R + 2.0 && r < R + 12.0) {
         float q = (degrees(atan(p.x, p.y)) + 33.0) / 66.0;
         float w = (1.0 - smoothstep(2.6, 4.0, abs(r - R - 7.0))) * step(0.0, q) * step(q, 1.0);
         float on = clamp((u_val.y - q) * 360.0 + 0.5, 0.0, 1.0);
@@ -119,15 +138,15 @@ uniform vec3 u_val;
 uniform vec3 u_tail;
 uniform vec3 u_head;
 uniform float u_flash;
-${ZONES}const float R = ${f(d.r)};
+${PATH}${ZONES}const float R = ${f(d.r)};
 void main() {
     vec2 p = v_uv * vec2(${f(d.w)}, ${f(d.h)}) - vec2(${f(d.cx)}, ${f(d.cy)});
     float r = length(p);
     vec3 c = vec3(0.0);
     float al = 0.0;
-    float a = (degrees(atan(p.x, -p.y)) + 135.0) / 270.0;
-    if (r > R - 90.0 && a > -0.02 && a < 1.02) {
-        float v = u_val.x, px = r * 4.712389;
+    float a = r > R - 90.0 && r < R + 12.0 ? (degrees(atan(p.x, -p.y)) + 135.0) / 270.0 : -1.0;      // the middle and the corners: nothing to work out
+    if (a > -0.02 && a < 1.02) {
+        float v = revs(), px = r * 4.712389;
         float in_ = from(u_yel, a, 0.001) * step(a, 1.0), past = from(u_cut, a, 0.0006) * step(a, 1.0);
         float wide = smoothstep(R - 18.5, R - 17.5, r) * (1.0 - smoothstep(R - 0.5, R + 0.5, r)), along = a * R * 4.712389 - r;
 ${ring}
@@ -140,13 +159,12 @@ ${arc}
 /** The Track look's strip: rpm left to right across s.w pixels. */
 function strip(s) {
     return HEAD + `
-uniform vec3 u_val;
 uniform vec3 u_tail;
 uniform vec3 u_head;
 uniform float u_flash;
-${ZONES}const float W = ${f(s.w)};
+${PATH}${ZONES}const float W = ${f(s.w)};
 void main() {
-    float x = v_uv.x * W, y = v_uv.y * ${f(s.h)}, v = u_val.x * W;
+    float x = v_uv.x * W, y = v_uv.y * ${f(s.h)}, at = revs(), v = at * W;
     float lit = clamp(v - x + 0.5, 0.0, 1.0), run = clamp(x / max(v, 1.0), 0.0, 1.0);
     float a = v_uv.x, e = 1.0 / W, past = from(u_cut, a, e);
     vec3 c = mix(zone(mix(u_tail, u_head, run), a, e), u_hot, u_flash);
@@ -154,7 +172,7 @@ void main() {
     al = max(al, (1.0 - lit) * mix(mix(0.10, 0.24, from(u_yel, a, e)), 0.34, from(u_red, a, e)) * (1.0 - past));
     al = max(al * mix(1.0, 0.6, past), past * slant(x + y) * 0.95);
     float n = abs(x - v), bar = 1.0 - smoothstep(1.6, 3.2, n), glow = (1.0 - smoothstep(0.0, 34.0, n)) * 0.6;
-    c = mix(c, mix(zone(u_head, u_val.x, 0.0005), u_hot, u_flash), glow);
+    c = mix(c, mix(zone(u_head, at, 0.0005), u_hot, u_flash), glow);
     c = mix(c, vec3(1.0), bar);
     gl_FragColor = vec4(c, max(al, max(bar, glow)));
 }`;

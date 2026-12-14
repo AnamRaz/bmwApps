@@ -44,7 +44,8 @@ Do this once, parked.
 - **Settings, Demo data, On** plays a made-up drive, so you can see everything move while parked. It stops for good as soon as the
   car itself drives.
 - **Drive modes:** tap a dial to see that look on the cluster for 15 seconds.
-- The line at the bottom of every settings page says what the cluster shows, for example "Sport · Sport · 6 of 6 layers".
+- The line at the bottom of every settings page says what the cluster shows, for example "Sport · Sport · 10 of 10 layers". While the revs
+  move it also says how often the car sends them.
 
 ## If something is off
 
@@ -64,6 +65,7 @@ Do this once, parked.
 | The G-force dot goes the wrong way | Settings, "Swap left and right in G-force". |
 | The dash is too dark at night | Colours, "Brightness in the dark": 100 % leaves the dimming to the car. |
 | Two turn signals on each side | One is BMW's, which no app can move. Settings, "Turn signals next to the rev counter" turns ours off. |
+| The rev counter stutters | Look at it with the settings page closed. Still so: the line "revs:" in the app's log says how often the car sends the revs and how long the app ever paused. Please put it in an issue. |
 | The status line says "calm" | Cluster Render dropped out twice within a minute, so the app slowed down until the next start. |
 | BMW's own messages are covered | Settings, "Leave BMW's bottom strip clear". |
 

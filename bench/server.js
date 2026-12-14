@@ -130,11 +130,14 @@ const render = net.createServer((sock) => {
             default: return refuse(m.op, m.ref, 'not handled by the bench');
         }
     }
+    /** The cluster reads each line of a one-byte picture from the next multiple of 4 bytes: other widths come out as slanted stripes. */
+    function lines4(x, w, at) { if (x.bpp === 1 && (w % 4 || at % 4)) log('error', 'picture ' + x.ref + ': a line of ' + w + ' bytes from ' + at + ' would come out slanted on the cluster'); }
     function frame(b) {
         const x = things.get(b.readUInt32LE(0)), n = b.readUInt16LE(12), px = b.slice(14 + n * 8);
         if (!x || x.kind !== 'asset') { refuse('frame', b.readUInt32LE(0), 'no such asset'); return; }
         if (!n) {
             if (px.length !== x.px.length) { refuse('frame', x.ref, px.length + ' bytes, not ' + x.px.length); return; }
+            lines4(x, x.w, 0);
             px.copy(x.px); x.full = (x.full || 0) + 1;
             send({ t: 'px', ref: x.ref, n: x.full });
             return;
@@ -143,6 +146,7 @@ const render = net.createServer((sock) => {
         for (let i = 0; i < n; i++) {
             const r = [0, 2, 4, 6].map((k) => b.readUInt16LE(14 + i * 8 + k));
             if (r[0] + r[2] > x.w || r[1] + r[3] > x.h) { refuse('frame', x.ref, 'a rect off the picture'); return; }
+            lines4(x, r[2], r[0]);
             const from = o;
             for (let y = 0; y < r[3]; y++) { px.copy(x.px, ((r[1] + y) * x.w + r[0]) * x.bpp, o, o + r[2] * x.bpp); o += r[2] * x.bpp; }
             send({ t: 'rect', ref: x.ref, r, d: px.slice(from, o).toString('base64') });

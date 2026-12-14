@@ -18,6 +18,7 @@ const themes = require('./kit/themes');
 const styles = require('./styles');
 const gauges = require('./gauges');
 const tz = require('./tz');
+const { now: time } = require('./clock');
 
 const W = 1600, H = 520, A = G.withAlpha;
 const X0 = 300, X1 = 1580, XW = X1 - X0;
@@ -194,14 +195,14 @@ class Page {
         chip(cv, X1 - 84, 52, 'Empty', !gauges.LIST[get(this.slot)], () => this.set(this.slot, 'off'), 'value:off');
         const ids = Object.keys(gauges.LIST).filter((id) => gauges.LIST[id].group === this.group), cols = 2, cw = (w - 12) / cols, ch = Math.min(62, Math.floor((bottom - 104) / Math.ceil(ids.length / cols)) - 8);
         // ask for what is on view, so the numbers here are live even for values no slot shows yet
-        if (this.asked !== this.group) { this.asked = this.group; this.askT = Date.now(); }
+        if (this.asked !== this.group) { this.asked = this.group; this.askT = time(); }
         const peaks = gauges.GROUPS[this.group] === 'Peaks';
-        feed.look = { names: gauges.needs(ids).concat(peaks && get('bcReset') ? ['bc'] : []), until: Date.now() + 3000 };
+        feed.look = { names: gauges.needs(ids).concat(peaks && get('bcReset') ? ['bc'] : []), until: time() + 3000 };
         ids.forEach((id, i) => {
             const g = gauges.LIST[id], gx = x + (i % cols) * (cw + 12), y = 102 + Math.floor(i / cols) * (ch + 8), on = get(this.slot) === id, r = gauges.read(id, feed, get, u);
             box(cv, gx, y, cw, ch, on);
             cv.text(g.name, gx + 18, y + ch / 2 + 7, 18, '#ffffff', { font: on ? 'bold' : 'label', literal: true });
-            const none = r.state === 'none', wait = none && (g.need || []).length && !g.need.some((n) => feed.silent(n)) && Date.now() - this.askT < 15000;
+            const none = r.state === 'none', wait = none && (g.need || []).length && !g.need.some((n) => feed.silent(n)) && time() - this.askT < 15000;
             cv.text(none ? (wait ? 'asking the car' : 'no data from the car') : r.text + (r.unit[0] === '°' || r.unit === '%' ? '' : ' ') + r.unit, gx + cw - 18, y + ch / 2 + 7, none ? 15 : 20, none ? C.label : r.state === 'hot' ? '#ff5a4a' : r.state === 'warn' ? '#ffd000' : r.state === 'cold' ? '#4fb4ff' : C.onHi,
                 { align: 'right', font: none ? 'label' : 'bold', literal: true });
             cv.target(gx, y, cw, ch, () => this.set(this.slot, id), 'value:' + id, 12);
@@ -213,9 +214,9 @@ class Page {
         const f = this.dash.feed, on = this.get('bcReset');
         this.row(cv, x, y, w, 'peakHold', null, 46);
         this.row(cv, x, y + 54, w, 'bcReset', null, 46);
-        const say = !on ? '' : Date.now() - f.bcAt < 4000 ? 'BC tapped: peaks cleared' : f.demo() ? 'The BC button is read once the car sends its own data'
+        const say = !on ? '' : time() - f.bcAt < 4000 ? 'BC tapped: peaks cleared' : f.demo() ? 'The BC button is read once the car sends its own data'
             : f.silent('bc') ? 'This car does not report the BC button' : f.bcDown === null ? 'Asking the car for the BC button' : 'This car reports the BC button: tap it to try';
-        cv.text(say, x + 2, y + 134, 16, Date.now() - f.bcAt < 4000 ? C.onHi : C.dim, { literal: true });
+        cv.text(say, x + 2, y + 134, 16, time() - f.bcAt < 4000 ? C.onHi : C.dim, { literal: true });
         button(cv, x + w - 190, y + 108, 190, 40, 'Reset peaks now', () => { f.resetPeaks(); this.kick(); }, 'peaks:reset');
     }
 

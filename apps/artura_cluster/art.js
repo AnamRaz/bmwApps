@@ -13,7 +13,7 @@ const zlib = require('zlib');
 const FONTS = require('./fontdata');
 
 /** Palette places (styles.js fills them); DIM is the text colour at part strength, not a place of its own. */
-const PAL = { LINE: 0, ALT: 1, TEXT: 2, ACCENT: 3, HOT: 4, GEAR: 5, WARN: 6, COLD: 7, GO: 8, DIM: 16 };
+const PAL = { LINE: 0, ALT: 1, TEXT: 2, ACCENT: 3, HOT: 4, GEAR: 5, WARN: 6, COLD: 7, GO: 8, EMPTY: 9, FULL: 10, DIM: 16 };
 const CUT = 'cut';                                     // not a colour: takes what is there away
 const DIM = 0.64;
 const RAD = Math.PI / 180;

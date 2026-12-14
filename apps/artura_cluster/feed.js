@@ -15,10 +15,12 @@
  * Plain Node 8 (the car runs 8.16.2). Signal handlers never throw.
  */
 const Car = require('./kit/car');
+const { now: time } = require('./clock');
 
 const isNum = (v) => typeof v === 'number' && isFinite(v);
 const CORNERS = ['FL', 'FR', 'RL', 'RR'];
 const FRESH_MS = 3000;
+const REVS_MS = 40;                                        // as other cluster apps read them in cars
 const BOOST_START = 1.2;                               // bar: full boost until the engine has shown its own
 // FES ActualValueModeDrivingExperience2 on the wire -> our mode (15..23: plug-in hybrids)
 const MODES = {
@@ -110,13 +112,15 @@ class Feed {
         this.learnt = kept && isNum(kept.bar) ? { bar: kept.bar, full: kept.full === true } : { bar: 0, full: false };
         this.g = { lat: 0, long: 0 };
         this.car = new Car(ctx, ['rpm', 'speed', 'temps', 'accel', 'gear', 'torque'], this._signals());
-        this.car.onSample((d, t) => this._sample(d, t), () => { this.resetTrip(); });
+        this.car.onSample((d, t) => this._sample(d, d.demo ? t : time()), () => { this.resetTrip(); });
+        // the revs also asked for between the car's own messages (10 to 20 a second), while the engine runs
+        this.car.poll('de.bmw.infotainment.vehicle.CDS', 'statusEngineSpeed2', REVS_MS, () => this.car.live.rpm > 0 && !this.drop() && !this.hold());
         this._units();
     }
 
-    put(name, value) { this.v[name] = [value, Date.now()]; }
+    put(name, value) { this.v[name] = [value, time()]; }
     /** A kept value not older than ms (default: any age). */
-    kept(name, ms) { const x = this.v[name]; return x && isNum(x[0]) && (!ms || Date.now() - x[1] < ms) ? x[0] : null; }
+    kept(name, ms) { const x = this.v[name]; return x && isNum(x[0]) && (!ms || time() - x[1] < ms) ? x[0] : null; }
 
     onMode(fn) { this.modeFns.push(fn); }
     onState(fn) { this.stateFns.push(fn); }
@@ -269,7 +273,7 @@ class Feed {
     }
     /** 'left' | 'right' | 'both' | 'off': which way the car indicates. The car says it once, not for each flash. */
     turn() {
-        if (this.demo()) return { 1: 'left', 3: 'right' }[Math.floor(Date.now() / 4000) % 6] || 'off';
+        if (this.demo()) return { 1: 'left', 3: 'right' }[Math.floor(time() / 4000) % 6] || 'off';
         return this.drop() ? 'off' : this.sides.find((s) => s !== 'off') || 'off';
     }
     _cruise(c, newer) {
@@ -327,7 +331,7 @@ class Feed {
         } catch (e) { this.log.info('control units off: ' + (e && e.message || e)); return; }
         this.unitTimer = setInterval(() => {
             if (busy || this.demo() || this.drop()) return;            // a car that is off is left to sleep
-            const now = Date.now();
+            const now = time();
             // the one waiting longest goes first, so a fast one (boost) never starves the rest
             const due = jobs.filter((j) => now >= j.next && (this.needs.indexOf(j.name) >= 0 || (this.look && now < this.look.until && this.look.names.indexOf(j.name) >= 0)) && !(j.unless && this.kept(j.unless, FRESH_MS) !== null));
             const job = due.sort((a, b) => a.next - b.next)[0];
@@ -339,9 +343,9 @@ class Feed {
                     this.put(job.name, v); job.miss = 0;
                     if (job.name === 'bc') this._button(v);
                 } else if (++job.miss === 3) this.log.info(job.name + ': this car gives no answer; asked again every ' + Math.round((job.retryMs || 60000) / 1000) + ' s');
-                job.next = Date.now() + (job.miss >= 3 ? job.retryMs || 60000 : job.everyMs);
+                job.next = time() + (job.miss >= 3 ? job.retryMs || 60000 : job.everyMs);
             }).catch((e) => {
-                job.next = Date.now() + (job.retryMs || 60000);
+                job.next = time() + (job.retryMs || 60000);
                 this.log.info(job.name + ': ' + (e && e.message || e));
             }).then(() => { busy = false; });
         }, 40);
@@ -351,7 +355,7 @@ class Feed {
         const was = this.bcDown;
         this.bcDown = v === 1;
         if (!this.bcDown || was !== false || !this.get('bcReset')) return;
-        this.bcAt = Date.now();
+        this.bcAt = time();
         this.log.info('BC button: peaks cleared');
         this.resetPeaks();
     }

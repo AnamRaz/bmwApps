@@ -161,9 +161,10 @@ class Car {
         // a parked car sends nothing new for minutes (fields are notified on change), so "no data for
         // a while" doesn't mean "no car": once a signal's provider is there, stay on live data
         this.subs = [];
+        this.subOf = {}; this.watches = watches; this.polls = {};      // (Artura Cluster) for poll()
         this.t0 = Date.now();
         Object.keys(watches).forEach((iface) => ctx.signals.watch(iface, inst[iface] || '1', watches[iface], this.log, pollMs[iface] ? { pollMs: pollMs[iface] } : undefined)
-            .then((s) => { this.subs.push(s); this.log.info('signal ' + iface.split('.').pop() + (s.error ? ' error: ' + s.error : ' subscribed')); }));
+            .then((s) => { this.subs.push(s); this.subOf[iface] = s; this.log.info('signal ' + iface.split('.').pop() + (s.error ? ' error: ' + s.error : ' subscribed')); }));
 
         // demo feed (20 Hz) - also keeps the sim warm so switching is seamless. On a busy or
         // slow CPU the timer fires late; replay every missed 50 ms step (up to 3 s) with its own
@@ -200,6 +201,28 @@ class Car {
         if (d.gear === undefined && !this.demoActive) { d.gear = this.guessed; d.gearGuessed = true; }
         return d;
     }
+
+    /**
+     * (Artura Cluster) Reads a watched field with its getter every ms, between the car's own messages, while on() says so.
+     * One read at a time; an answer overtaken by a message is dropped. Five failures in a row: a minute's rest.
+     */
+    poll(iface, field, ms, on) {
+        const take = (this.watches[iface] || {})[field], st = this.polls[field] = { ok: 0, failed: 0, inRow: 0, rest: 0, seen: 0, busy: false };
+        if (!take) return;
+        this.watches[iface][field] = (v) => { st.seen++; take(v); };
+        setInterval(() => {
+            const s = this.subOf[iface];
+            if (st.rest > 0) { st.rest -= ms; return; }
+            if (st.busy || this.demoActive || !s || !s.available || !s.proxy || typeof s.proxy.getValue !== 'function' || !on()) return;
+            st.busy = true;
+            const seen = st.seen;
+            Promise.resolve().then(() => s.proxy.getValue(field, 300))
+                .then((v) => { st.ok++; st.inRow = 0; if (st.seen === seen) take(v); }, () => { st.failed++; if (++st.inRow >= 5) { st.inRow = 0; st.rest = 60000; } })
+                .then(() => { st.busy = false; });
+        }, ms);
+    }
+    /** (Artura Cluster) What poll() has done: "250 answers, 0 failed". */
+    polled(field) { const p = this.polls[field]; return p ? p.ok + ' answers, ' + p.failed + ' failed' : 'no'; }
 
     /** fn(data, tMs) per sample; fn.reset() (optional) when the source switches live<->demo. */
     onSample(fn, reset) { this.listeners.push({ fn, reset }); }

@@ -28,7 +28,7 @@ class FakeDiag {
 }
 const clusters = [];
 class FakeCluster extends EventEmitter {
-    constructor() { super(); this.ready = true; this.n = 0; this.things = {}; this.count = {}; this.anims = []; this.uniforms = {}; this.of = {}; this.errors = []; clusters.push(this); }
+    constructor() { super(); this.ready = true; this.n = 0; this.things = {}; this.count = {}; this.anims = []; this.uniforms = {}; this.of = {}; this.errors = []; this.sent = []; this.rects = 0; clusters.push(this); }
     _write() { return true; }
     op(k) { this.count[k] = (this.count[k] || 0) + 1; this._write(); }
     connect() {}
@@ -53,10 +53,11 @@ class FakeCluster extends EventEmitter {
     pixels(ref, rects, px) {
         this.need(ref, 'asset', 'pixels'); this.op('pixels');
         const a = this.things[ref].o, bpp = a.format === 'r8' ? 1 : 4, want = (rects || [{ w: a.w, h: a.h }]).reduce((s, r) => s + r.w * r.h * bpp, 0);
+        if (bpp === 1) (rects || [a]).forEach((r) => { if (r.w % 4) this.errors.push('a line of ' + r.w + ' bytes'); if (rects) { this.rects++; if (r.x % 4) this.errors.push('a piece from ' + r.x); } });
         if (px.length !== want) this.errors.push('pixels: ' + px.length + ' bytes, not ' + want);
     }
     bind(ref, name, asset) { this.need(ref, 'effect', 'bind'); this.need(asset, 'asset', 'bind'); this.op('bind'); }
-    uniform(ref, name, v) { this.need(ref, 'effect', 'uniform'); if (v.some((x) => typeof x !== 'number' || !isFinite(x))) this.errors.push(name + ' = ' + v); this.uniforms[name] = v; this.of[ref + name] = v; this.op('uniform'); }
+    uniform(ref, name, v) { this.need(ref, 'effect', 'uniform'); if (v.some((x) => typeof x !== 'number' || !isFinite(x))) this.errors.push(name + ' = ' + v); this.uniforms[name] = v; this.of[ref + name] = v; this.sent.push({ ref, name, v, at: time.now() }); this.op('uniform'); }
     animate(ref, o) {
         this.animId = (this.animId || 0) + 1;
         this.need(ref, 'effect', 'animate'); this.op('animate');
@@ -72,7 +73,7 @@ Module._load = function (req) {
     if (/cluster_render_client$/.test(req)) return { ClusterRender: FakeCluster };
     return load.apply(this, arguments);
 };
-const Feed = require(path.join(SRC, 'feed.js')), Dash = require(path.join(SRC, 'dash.js'));
+const Feed = require(path.join(SRC, 'feed.js')), Dash = require(path.join(SRC, 'dash.js')), time = require(path.join(SRC, 'clock.js'));
 const scene = require(path.join(SRC, 'scene.js')), styles = require(path.join(SRC, 'styles.js')), gauges = require(path.join(SRC, 'gauges.js')), options = require(path.join(SRC, 'options.js')), tz = require(path.join(SRC, 'tz.js'));
 
 /** A start of the app's parts: feed(iface, field, value) is a signal from the car; saved: settings in the file. */
@@ -180,10 +181,14 @@ const tests = {
     'fuel and range under the left line: what is missing, all or nothing': async () => {
         const s = dash(); rpm(s, 900); drive(s, 1);
         const has = (o) => { s.dash.apply(o); const c = s.dash.shown.sc.cells.map((x) => x.id); return ['fuelRow', 'rangeRow'].filter((i) => c.indexOf(i) >= 0).join(); };
-        assert.strictEqual(has({ bar4: 'fuel', read1: 'range' }), '');
+        assert.strictEqual(has({ bar4: 'fuel', read1: 'range' }), ''); assert.strictEqual(has({ bar4: 'boost', read2: 'fuel' }), 'fuelRow'); assert.strictEqual(has({ bar4: 'fuel', read2: 'trans' }), '');
         assert.strictEqual(has({ read1: 'trans' }), 'rangeRow'); assert.strictEqual(has({ panelSport: 'trip' }), '');
         assert.strictEqual(has({ bar4: 'boost', panelSport: 'tyres' }), 'fuelRow,rangeRow');
         assert.strictEqual(has({ fuelRow: 'off' }), ''); assert.strictEqual(has({ fuelRow: 'on', bar4: 'fuel' }), 'fuelRow,rangeRow');
+        // the cells: lit from the left as far as the tank is full, yellow and red as it empties
+        const row = () => { const c = s.dash.shown.sc.cells.find((x) => x.id === 'fuelRow'), y = c.y + 12, out = []; s.dash.art.clear(c.x, c.y, c.w, c.h); c.draw(s.dash.art); for (let i = 0; i < 10; i++) { const p = s.dash.art.px[y * 1920 + c.x + 2 + i * 20 + 4]; out.push((p & 15) > 12 ? p >> 4 : -1); } return out; };
+        const tank = (pct) => { s.dash.feed.put('fuelL', pct / 100 * s.dash.get('tankLitres')); return row(); }, lit = (n, pal) => Array.from({ length: 10 }, (x, i) => (i < n ? pal : -1));
+        assert.deepStrictEqual(tank(100), lit(10, 2)); assert.deepStrictEqual(tank(50), lit(5, 2)); assert.deepStrictEqual(tank(18), lit(2, 6)); assert.deepStrictEqual(tank(10), lit(1, 4)); assert.deepStrictEqual(tank(0), lit(0, 2));
         clean(s);
     },
     "BMW's own: our layers go, and come back with the next mode": async () => {
@@ -249,31 +254,74 @@ const tests = {
         assert(!s.dash.flashing); assert.strictEqual(s.cr.uniforms.u_flash[0], 0);
         clean(s);
     },
-    'the needle glides: each ramp starts where the last one is and ends at the new value': async () => {
+    'the rev needle never stands still or jumps, whenever its messages arrive': async () => {
         const s = dash({ sweep: false, redline: 7000 }); drive(s, 1); rpm(s, 800); await sleep(120);
-        s.cr.anims.length = 0;
-        const ref = s.dash.live.dial.ref;
-        for (let i = 0; i < 30; i++) { rpm(s, 800 + i * 150); await sleep(33); }
-        const a = s.cr.anims.filter((x) => x.ref === ref && x.o.keys.length === 2);
-        assert(a.length > 15, a.length + ' ramps');
-        a.forEach((x, i) => {
-            const k = x.o.keys; assert(k[1][0] >= 30 && k[1][0] <= 160, 'ramp of ' + k[1][0] + ' ms');
-            if (i) assert(k[0][1] <= a[i - 1].o.keys[1][1] + 1e-3 && k[0][1] >= a[i - 1].o.keys[0][1] - 1e-3, 'a jump');
-        });
+        const ref = s.dash.live.dial.ref, clock = s.cr.anims.filter((x) => x.ref === ref && x.o.name === 'u_clk');
+        assert(clock.length >= 1 && clock[0].o.loop);
+        s.cr.emit('layer', ref, 'shown'); assert.strictEqual(s.cr.anims.filter((x) => x.o.name === 'u_clk').length, clock.length + 1, 'the clock starts again as the layer comes on');
+        const t0 = time.now(), from = s.cr.sent.length;
+        // a steady climb, as a car sends it: every 60 to 110 ms, once 190 late
+        const truth = (t) => 1000 + (t - t0) * 2;
+        for (let i = 0; i < 22; i++) { rpm(s, truth(time.now())); await sleep(i === 12 ? 190 : 60 + i * 37 % 50); }
+        const end = time.now(), x = s.dash.live.dial, msgs = s.cr.sent.slice(from).filter((m) => m.ref === ref && m.name === 'u_path');
+        assert(msgs.length >= 20 && msgs.length < 50, msgs.length + ' paths');
+        // what the shader makes of them on a 60 Hz display, each taken up to 45 ms after it was sent
+        const shader = (v, clk) => {
+            let q = clk - v[0]; if (q < -1800) q += 3600;
+            if (q < -0.25) return v[6];
+            return q < v[1] ? v[4] + (v[5] - v[4]) * Math.max(-1, q / v[1]) : q < v[2] ? v[5] + (v[6] - v[5]) * (q - v[1]) / (v[2] - v[1]) : v[6] + (v[7] - v[6]) * Math.min(1, (q - v[2]) / (v[3] - v[2]));
+        };
+        let last = null, k = -1; const come = msgs.map((m, i) => m.at + 5 + i * 29 % 40), step = 2 / 8000 * 1000 / 60, bad = [], late = [];
+        for (let t = t0 + 350; t < end - 20; t += 1000 / 60) {
+            while (k + 1 < msgs.length && come[k + 1] <= t) k++;
+            const v = shader(msgs[k].v, (t - x.clockAt) / 1000 % 3600);
+            if (last !== null && !(v - last > step * 0.2 && v - last < step * 2.2)) bad.push(((v - last) / step).toFixed(2));
+            late.push(truth(t) - v * 8000); last = v;
+        }
+        assert.deepStrictEqual(bad, [], 'of a frame\'s way');
+        const mean = late.reduce((a, b) => a + b, 0) / late.length; assert(Math.abs(mean) < 300 && Math.max.apply(null, late) < 520, 'behind by ' + Math.round(mean) + ', at most ' + Math.round(Math.max.apply(null, late)));
+        // then it comes to rest on the last value, and no more is sent
+        await sleep(500); const n = s.cr.sent.length, p = s.cr.of[ref + 'u_path']; await sleep(400);
+        assert(Math.abs(p[6] - x.rev) < 1e-3 && p[6] === p[7], String(p)); assert.strictEqual(s.cr.sent.slice(n).filter((m) => m.name === 'u_path').length, 0);
         clean(s);
     },
     'after the start sweep the needle glides to the revs, no jump': async () => {
         const s = dash(); rpm(s, 800); drive(s, 4);
-        const ref = s.dash.live.dial.ref, mine = () => s.cr.anims.filter((x) => x.ref === ref);
-        assert.strictEqual(mine().length, 1); await sleep(1650);
-        const k = mine()[1].o.keys; assert.strictEqual(k.length, 2); assert.strictEqual(k[0][1], 0); assert(k[1][1] > 0.09 && k[1][0] >= 100, JSON.stringify(k));
+        const ref = s.dash.live.dial.ref, mine = () => s.cr.sent.filter((m) => m.ref === ref && m.name === 'u_path').map((m) => m.v);
+        assert.deepStrictEqual(mine()[mine().length - 1].slice(1), [0.65, 0.8, 1.45, 0, 1, 1, 0]); const n = mine().length;
+        await sleep(1650);
+        const v = mine()[n]; assert.deepStrictEqual(v.slice(4, 6), [0, 0]); assert(v[6] > 0.09, String(v));
+        clean(s);
+    },
+    'a corrected clock in the car stops nothing': async () => {
+        const s = dash({ sweep: false }), real = Date.now; drive(s, 1); rpm(s, 800); await sleep(120);
+        const said = () => s.cr.of[s.dash.live.digits.ref + 'u_s'].join(), speed = (v) => s.feed('de.bmw.infotainment.vehicle.Vehicle2', 'statusCarSpeed2', { speedVehicleCentreOfGravity: v * 64 });
+        speed(50); await sleep(120); const a = said(), clocks = s.cr.anims.filter((x) => x.o.name === 'u_clk').length;
+        try { Date.now = () => real() - 30000; speed(90); rpm(s, 4000); await sleep(1150); } finally { Date.now = real; }
+        assert.notStrictEqual(said(), a, 'the speed stood still'); assert(s.cr.of[s.dash.live.dial.ref + 'u_path'][6] > 0.45);
+        assert(s.cr.anims.filter((x) => x.o.name === 'u_clk').length > clocks, "the rev counter's clock was not set again");
+        clean(s);
+    },
+    'one-byte pictures have whole words a line, as the cluster reads them': async () => {
+        const s = dash({ show48: true, fuelRow: 'on' }); rpm(s, 2000);
+        Object.keys(styles.LOOKS).filter((l) => l !== 'off').forEach((l) => ['gear', 'speed'].forEach((big) => { drive(s, 3); s.dash.apply({ lookIndividual: l, centre: big }); }));
+        for (let i = 0; i < 12; i++) { rpm(s, 2000 + i * 100); oil(s, 60 + i * 5); await sleep(60); }
+        assert(s.cr.rects >= 3, s.cr.rects + ' pieces'); clean(s);
+    },
+    'the revs are asked for between the car\'s messages while the engine runs, and not again and again in vain': async () => {
+        let asked = 0, reply = () => Promise.resolve({ actualValueRPMEngineCrankshaft: 3000 * 4 });
+        const s = dash({ sweep: false }), car = s.dash.feed.car; drive(s, 1); await sleep(50);
+        car.subOf[CDS] = { available: true, proxy: { getValue: (f) => { assert.strictEqual(f, 'statusEngineSpeed2'); asked++; return reply(); } } };
+        await sleep(200); assert.strictEqual(asked, 0, 'the engine is off');
+        rpm(s, 900); await sleep(400); assert(asked >= 5 && asked <= 11, asked + ' times'); assert.strictEqual(car.live.rpm, 3000);
+        reply = () => Promise.reject(new Error('timeout')); asked = 0; await sleep(700); assert.strictEqual(asked, 5);
         clean(s);
     },
     'a cluster-render that refuses animations still gets every value': async () => {
         const s = dash({ sweep: false }); drive(s, 1); rpm(s, 800); await sleep(100);
         for (let i = 0; i < 3; i++) s.cr.emit('refused', 'animate', s.dash.live.dial.ref, 'unknown op');
         s.cr.anims.length = 0; rpm(s, 4000); await sleep(150);
-        assert.strictEqual(s.cr.anims.length, 0); assert(Math.abs(s.cr.of[s.dash.live.dial.ref + 'u_val'][0] - 0.5) < 0.01); clean(s);
+        assert.strictEqual(s.cr.anims.length, 0); assert(Math.abs(s.cr.of[s.dash.live.dial.ref + 'u_path'][6] - 0.5) < 0.01); clean(s);
     },
     'a parked car costs next to no messages; a busy one under 90 a second': async () => {
         const s = dash({ sweep: false }); drive(s, 3); rpm(s, 700); oil(s, 95); await sleep(600);
@@ -415,12 +463,12 @@ const tests = {
     'towards full boost the chevrons run, faster in steps, then stop': async () => {
         const s = dash({ sweep: false, boostMax: 1 }), b = (n) => s.feed(FES, 'statusSwitchDriveDynamicSport2', { displayBoostPressure: n }), go = (v) => s.feed('de.bmw.infotainment.vehicle.Vehicle2', 'statusCarSpeed2', { speedVehicleCentreOfGravity: v * 64 });
         drive(s, 1); rpm(s, 3000); go(60); b(0); b(50); await sleep(250);
-        const loops = () => s.cr.anims.filter((x) => x.o.loop), turn = () => loops().slice(-1)[0].o.keys; assert.strictEqual(loops().length, 0);
+        const loops = () => s.cr.anims.filter((x) => x.o.loop && x.o.name !== 'u_clk'), turn = () => loops().slice(-1)[0].o.keys; assert.strictEqual(loops().length, 0);
         b(75); await sleep(250); assert.strictEqual(loops().length, 2, 'the bar and the panel'); const slow = turn()[1][0]; await sleep(300); assert.strictEqual(loops().length, 2, 'started once');
         b(85); await sleep(250); const mid = turn()[1][0]; b(95); await sleep(250); const fast = turn()[1][0]; assert(slow > mid && mid > fast && fast <= 250, [slow, mid, fast].join()); assert.strictEqual(loops().length, 6);
         loops().forEach((x) => { const k = x.o.keys; assert(k[0][1] >= 0 && k[0][1] < 1 && Math.abs(k[1][1] - k[0][1] - 1) < 1e-9, 'one whole step a turn: ' + JSON.stringify(k)); });
         assert(turn()[0][1] > 0, 'goes on from where it was'); assert(loops().slice(2).every((x) => x.o.anim > 0), 'the same animation, replaced');
-        assert(!s.cr.anims.some((x) => x.o.loop && x.ref === s.dash.live.dial.ref), 'the dial stays as it is');
+        assert(!loops().some((x) => x.ref === s.dash.live.dial.ref), 'the dial stays as it is');
         b(88); await sleep(200); assert.strictEqual(s.dash.boosting, 3, 'holds on a little below'); b(40); await sleep(900); assert(!s.dash.boosting); assert.strictEqual(s.cr.count.stop, 2);
         s.dash.apply({ boostFx: false }); b(100); await sleep(250); assert.strictEqual(loops().length, 6, 'switched off');
         go(0); s.dash.apply({ boostFx: true }); await sleep(250); assert.strictEqual(loops().length, 6, 'standing still'); clean(s);

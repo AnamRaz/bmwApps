@@ -5,8 +5,9 @@ any gauge can show any of 37 values from the car, and one tap switches between w
 
 ![Sport Plus: a rev strip and shift lights across the top, the gear in the middle, tyres on the left](docs/images/sport-plus.png)
 
-> **Not tested in a car yet.** Everything was checked on a PC, on the car's own Node version (8.16.2), with simulated
-> signals. Try it parked first, and see [what is not confirmed](#what-is-not-confirmed).
+> **Barely tested in a car.** 0.3.0 was tried in one: it runs, and what went wrong there is fixed in 0.4.0, which was only
+> checked on a PC, on the car's own Node version (8.16.2), with simulated signals. Try it parked first, and see
+> [what is not confirmed](#what-is-not-confirmed).
 
 **[Install](docs/install.md)** · **[Guide to every function](docs/guide.md)** · [Try it on a PC](#try-it-on-a-pc)
 
@@ -46,6 +47,7 @@ Plus Artura, Road trip and BMW orange. Change anything afterwards and keep it as
   run up the bar, faster the closer you get to it.
 - **D, S or M** next to the gear, as the car reports it.
 - **Turn signals** light up left and right of the middle, at full colour even when the dash dims at night.
+- **Fuel** as a row of cells from E to F, under the range.
 - **Cruise control** under the speed: green while it holds the speed, grey while it stands by.
 
 [All limits and where they come from](docs/guide.md#warnings)
@@ -55,8 +57,10 @@ Plus Artura, Road trip and BMW orange. Change anything afterwards and keep it as
 - **The cluster moves the needles, not the app.** A new value goes out as one small message, "glide from where you are to
   here", and the cluster plays it at its own frame rate. It is the method of
   [bimmer-lab/apps#41](https://github.com/bimmer-lab/apps/pull/41).
-- **Little lag.** Values go out 30 times a second, each glide lasts only until the next one is due (30 to 160 ms), and there
-  is no extra filter on the revs.
+- **The rev counter never waits.** The car sends the revs only 10 to 20 times a second. The app asks for them in between as
+  well, and gives the cluster a short path in time instead of a value, so the needle moves at every frame the display draws,
+  also when a value comes late. In a model of it the needle stood still in under 1 % of the frames, against 11 to 28 % in 0.3.0.
+- **Little lag.** Everything else goes out up to 30 times a second and glides until just after the next value is due.
 - **Little traffic.** On the bench, a hard demo drive took about 30 messages a second on average and 75 at most. A parked car
   sends almost nothing. The artwork is sent once; only text that changes is redrawn.
 - **Fallbacks.** If Cluster Render drops out twice within a minute, the app slows to 20 updates a second. If it refuses
@@ -66,7 +70,7 @@ Plus Artura, Road trip and BMW orange. Change anything afterwards and keep it as
 
 ```
 node bench/server.js        # then open http://localhost:8090
-node test/run.js            # 41 checks; run the bench once first, it builds the app
+node test/run.js            # 44 checks; run the bench once first, it builds the app
 ```
 
 Needs Node and Python 3. The page shows the cluster, the drive modes, sliders for the car's values, and the settings page, which
@@ -77,7 +81,7 @@ real one on the car.
 
 ## What is not confirmed
 
-- **The app in a real cluster.** Positions follow the known limits: the hood's edge, the seat belt light and BMW's gear letter.
+- **How smooth 0.4.0 is in a car.** Its rev counter was made smoother after the first test, and measured on a PC only.
 - **Turn signals and night dimming** use the signals the car sends to its own systems. BMW's own arrows should stay visible
   [on top of the dash](docs/guide.md#turn-signals), as they do with other cluster apps.
 - **The 48 V battery reading.** A car that doesn't answer shows "NO DATA".

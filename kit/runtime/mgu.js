@@ -579,7 +579,7 @@ async function runInner(impl) {
          * when the GPU renderer shows it, else about `fps` times a second.
          */
         loop(stateName, fps, fn) {
-            let timer = null, on = false, running = false, frames = 0, spent = 0;
+            let timer = null, on = false, running = false, frames = 0, spent = 0, holdUntil = 0;
             const gpuOn = () => display.active(stateName);
             const tick = async () => {
                 timer = null;
@@ -606,12 +606,19 @@ async function runInner(impl) {
                     // the renderer sends a tick when it can take the next frame; if this frame was
                     // not sent (unchanged), look again shortly
                     // (a tick normally follows a sent frame; 250 ms is the safety net if none comes)
-                    timer = setTimeout(tick, display.gpu.waiting ? 250 : 16);
+                    // (Artura Cluster, after JittersCluster 1.3.8, MIT) the dash runs on this thread too, and drawing the page
+                    // back to back held it up in a car: so a pause of twice the time a frame took, and after one that came
+                    // out the same of eight times, at most 2 s. A tap or a change (kick) still draws at once.
+                    const hold = display.unchanged ? Math.min(2000, Math.max(1000 / fps, 8 * (dt || 0))) : 2 * (dt || 0);
+                    holdUntil = Date.now() + hold;
+                    timer = setTimeout(tick, display.unchanged ? hold : Math.max(hold, display.gpu.waiting ? 250 : 16));
                 } else timer = setTimeout(tick, Math.max(15, 1000 / fps - (dt || 0)));
             };
             display.onTick(() => {
                 // a tick from the renderer, or the renderer went away (then back to the timer)
                 if (!on || running) return;
+                const wait = Math.min(2000, holdUntil - Date.now());
+                if (wait > 0 && gpuOn()) { if (timer !== null) clearTimeout(timer); timer = setTimeout(tick, wait); return; }
                 if (timer !== null) { clearTimeout(timer); timer = null; }
                 if (gpuOn()) tick(); else schedule(0);
             });
