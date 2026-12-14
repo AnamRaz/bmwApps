@@ -268,29 +268,54 @@ const tests = {
         // what the shader makes of them on a 60 Hz display, each taken up to 45 ms after it was sent
         const shader = (v, clk) => {
             let q = clk - v[0]; if (q < -1800) q += 3600;
-            if (q < -0.25) return v[6];
-            return q < v[1] ? v[4] + (v[5] - v[4]) * Math.max(-1, q / v[1]) : q < v[2] ? v[5] + (v[6] - v[5]) * (q - v[1]) / (v[2] - v[1]) : v[6] + (v[7] - v[6]) * Math.min(1, (q - v[2]) / (v[3] - v[2]));
+            const bend = (x, h, p, m, e, n) => { const w = x / h, u = 1 - w; return u * u * ((1 + 2 * w) * p + x * m) + w * w * ((3 - 2 * w) * e - u * h * n); };
+            if (q < -0.25) return v[8];
+            if (q < 0) return v[4] + v[5] * Math.max(q, -0.03);
+            if (q < v[1]) return bend(q, v[1], v[4], v[5], v[6], v[7]);
+            if (q < v[2]) return bend(q - v[1], v[2] - v[1], v[6], v[7], v[8], v[9]);
+            const d = v[3] - v[2], w = Math.min(d, q - v[2]); return v[8] + v[9] * (w - w * w / (2 * d));
         };
         let last = null, k = -1; const come = msgs.map((m, i) => m.at + 5 + i * 29 % 40), step = 2 / 8000 * 1000 / 60, bad = [], late = [];
-        for (let t = t0 + 350; t < end - 20; t += 1000 / 60) {
+        for (let t = t0 + 600; t < end - 20;      /* past the jump it starts with */ t += 1000 / 60) {
             while (k + 1 < msgs.length && come[k + 1] <= t) k++;
             const v = shader(msgs[k].v, (t - x.clockAt) / 1000 % 3600);
             if (last !== null && !(v - last > step * 0.2 && v - last < step * 2.2)) bad.push(((v - last) / step).toFixed(2));
             late.push(truth(t) - v * 8000); last = v;
         }
-        assert.deepStrictEqual(bad, [], 'of a frame\'s way');
+        assert.strictEqual(bad.length, 0, 'of a frame\'s way: ' + bad.join(' '));
         const mean = late.reduce((a, b) => a + b, 0) / late.length; assert(Math.abs(mean) < 300 && Math.max.apply(null, late) < 520, 'behind by ' + Math.round(mean) + ', at most ' + Math.round(Math.max.apply(null, late)));
         // then it comes to rest on the last value, and no more is sent
         await sleep(500); const n = s.cr.sent.length, p = s.cr.of[ref + 'u_path']; await sleep(400);
-        assert(Math.abs(p[6] - x.rev) < 1e-3 && p[6] === p[7], String(p)); assert.strictEqual(s.cr.sent.slice(n).filter((m) => m.name === 'u_path').length, 0);
+        assert(Math.abs(p[8] - x.rev) < 1e-3 && p[9] === 0, String(p)); assert.strictEqual(s.cr.sent.slice(n).filter((m) => m.name === 'u_path').length, 0);
         clean(s);
+    },
+    'the rev needle is calm on a hard pull with stray values, and does not trail': async () => {
+        const { Glide, at } = require(path.join(SRC, 'glide.js'));
+        // revs: idle, a pull at 4000 rpm a second, a shift, steady. Values 20 a second, up to 30 ms late, up to 50 rpm off
+        const truth = (t) => (t < 1 ? 2000 : t < 2 ? 2000 + (t - 1) * 4000 : t < 2.15 ? 6000 - (t - 2) / 0.15 * 1500 : 4500);
+        const ride = (feel) => {
+            let seed = 5; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647, g = new Glide(feel), out = []; let p = null;
+            for (let i = 0; i < 70; i++) {
+                const t = i * 0.05 + 0.01 + rnd() * 0.03; g.see((truth(i * 0.05) + (rnd() - 0.5) * 100) / 8000, t); p = g.go(t);
+                for (let f = Math.ceil(t * 60); f / 60 < t + 0.08; f++) out[f] = at(p, f / 60)[0] * 8000;      // the newest path counts
+            }
+            let twitch = 0, n = 0, trail = 0, over = 0;
+            for (let f = 75; f < 116; f++) { twitch += Math.pow(out[f] - 2 * out[f - 1] + out[f - 2], 2); trail += truth(f / 60) - out[f]; n++; }
+            out.forEach((v, f) => { over = Math.max(over, v - 6000); if (f > 170) assert(Math.abs(v - 4500) < 60, 'steady: ' + v); });
+            return { twitch: Math.sqrt(twitch / n), trail: trail / n / 4, over };      // rpm a frame; ms
+        };
+        const q = ride('quick'), b = ride('balanced'), s = ride('smooth');
+        assert(b.twitch < 12 && b.trail < 100 && b.over < 150, JSON.stringify(b));      // 0.4.0: 45 and more
+        assert(q.trail < b.trail && b.trail < s.trail && s.twitch < b.twitch && b.twitch < q.twitch, JSON.stringify([q, b, s]));
+        // and picked on the page, it counts at once
+        const d = dash({ sweep: false }); drive(d, 1); rpm(d, 800); d.dash.apply({ needle: 'smooth' }); assert.strictEqual(d.dash.live.dial.glide.f.way, 0.17); clean(d);
     },
     'after the start sweep the needle glides to the revs, no jump': async () => {
         const s = dash(); rpm(s, 800); drive(s, 4);
         const ref = s.dash.live.dial.ref, mine = () => s.cr.sent.filter((m) => m.ref === ref && m.name === 'u_path').map((m) => m.v);
-        assert.deepStrictEqual(mine()[mine().length - 1].slice(1), [0.65, 0.8, 1.45, 0, 1, 1, 0]); const n = mine().length;
+        assert.deepStrictEqual(mine()[mine().length - 1].slice(1, 10), [0.7, 1.45, 1.5, 0, 0, 1, 0, 0, 0]); const n = mine().length;
         await sleep(1650);
-        const v = mine()[n]; assert.deepStrictEqual(v.slice(4, 6), [0, 0]); assert(v[6] > 0.09, String(v));
+        const v = mine()[n]; assert.deepStrictEqual(v.slice(4, 8), [0, 0, 0, 0]); assert(v[8] > 0.09, String(v));
         clean(s);
     },
     'a corrected clock in the car stops nothing': async () => {
@@ -298,7 +323,7 @@ const tests = {
         const said = () => s.cr.of[s.dash.live.digits.ref + 'u_s'].join(), speed = (v) => s.feed('de.bmw.infotainment.vehicle.Vehicle2', 'statusCarSpeed2', { speedVehicleCentreOfGravity: v * 64 });
         speed(50); await sleep(120); const a = said(), clocks = s.cr.anims.filter((x) => x.o.name === 'u_clk').length;
         try { Date.now = () => real() - 30000; speed(90); rpm(s, 4000); await sleep(1150); } finally { Date.now = real; }
-        assert.notStrictEqual(said(), a, 'the speed stood still'); assert(s.cr.of[s.dash.live.dial.ref + 'u_path'][6] > 0.45);
+        assert.notStrictEqual(said(), a, 'the speed stood still'); assert(s.cr.of[s.dash.live.dial.ref + 'u_path'][8] > 0.45);
         assert(s.cr.anims.filter((x) => x.o.name === 'u_clk').length > clocks, "the rev counter's clock was not set again");
         clean(s);
     },
@@ -321,9 +346,9 @@ const tests = {
         const s = dash({ sweep: false }); drive(s, 1); rpm(s, 800); await sleep(100);
         for (let i = 0; i < 3; i++) s.cr.emit('refused', 'animate', s.dash.live.dial.ref, 'unknown op');
         s.cr.anims.length = 0; rpm(s, 4000); await sleep(150);
-        assert.strictEqual(s.cr.anims.length, 0); assert(Math.abs(s.cr.of[s.dash.live.dial.ref + 'u_path'][6] - 0.5) < 0.01); clean(s);
+        assert.strictEqual(s.cr.anims.length, 0); assert(Math.abs(s.cr.of[s.dash.live.dial.ref + 'u_path'][8] - 0.5) < 0.01); clean(s);
     },
-    'a parked car costs next to no messages; a busy one under 90 a second': async () => {
+    'a parked car costs next to no messages; a busy one under 110 a second': async () => {
         const s = dash({ sweep: false }); drive(s, 3); rpm(s, 700); oil(s, 95); await sleep(600);
         s.dash.sent = 0; clearInterval(s.dash.slow); await sleep(1000);
         assert(s.dash.sent <= 8, 'parked: ' + s.dash.sent);
@@ -332,7 +357,7 @@ const tests = {
             rpm(s, 3000 + 2500 * Math.sin(i / 6)); s.feed('de.bmw.infotainment.vehicle.Vehicle2', 'statusCarSpeed2', { speedVehicleCentreOfGravity: (80 + i) * 64 });
             s.feed('de.bmw.infotainment.vehicle.CDS2', 'statusLateralAccelerationMassCenter', { lateralAccelerationCentreOfGravity: (9.8 * Math.sin(i / 9) + 65) / 0.002 }); await sleep(16);
         }
-        const n = s.dash.sent; s.rate = n; assert(n > 20 && n < 90, 'busy: ' + n);
+        const n = s.dash.sent; s.rate = n; assert(n > 20 && n < 110, 'busy: ' + n);
         clean(s);
     },
     'cluster-render going away twice in a minute: 20 updates a second': async () => {

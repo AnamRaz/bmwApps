@@ -25,6 +25,7 @@ const { Glide } = require('./glide');
 const isNum = gauges.isNum;
 const Z = { back: 0, dial: 10, lamps: 11, bars: 12, left: 13, pow: 14, turnL: 15, turnR: 15, art: 20, digits: 30 };
 const SLIDE_MIN = 40, SLIDE_MAX = 320, SLIDE_LONG = 1.2;   // ms a value takes to its new place: a little longer than until the next, so it never stands still in between
+const EPS = 0.0008;                                        // the rev counter: what is too little to move for, 6 rpm of 8000
 const LATE = 17;                                           // ms until cluster-render has passed a message on, on average (it does so 30 times a second)
 const CLOCK_OLD = 60000, CLOCK_OLDEST = 600000;            // the rev counter's clock is set again after this: while it rests, and in any case
 const KNOWN_MODE_LATE = 4000;                              // no drive mode from the car by then: Comfort
@@ -103,6 +104,7 @@ class Dash {
     units() { return { system: this.get('units'), power: this.get('powerUnit'), press: this.get('pressUnit') }; }
     setting(k) {
         if (k === 'rate') return this.arm();
+        if (k === 'needle') { if (this.live.dial) this.live.dial.glide.feel(this.get(k)); return; }
         if (k === 'boostMax') this.feed.forgetBoost();     // picked again: learn again
         if (k !== 'setup' && !this.item(k)) return undefined;      // a saved setup, not a setting
         if (k === 'demo' || k === 'autoStart' || k[0] === '_') return undefined;
@@ -211,7 +213,7 @@ class Dash {
 
         const main = s.dial || s.strip;
         const dial = this.layer('dial', main, main.fs, ring);
-        if (!dial.glide) { dial.glide = new Glide(); dial.pathAt = 0; this.setClock(dial.ref); }
+        if (!dial.glide) { dial.glide = new Glide(this.get('needle')); dial.pathAt = 0; this.setClock(dial.ref); }
         if (s.lamps) this.layer('lamps', s.lamps, s.lamps.fs, { u_a: c01(sc.lights[0]), u_b: c01(sc.lights[1]), u_c: c01(sc.lights[2]), u_flash: [0] });
         const heat = { u_warn: c01(sc.warn), u_hot: c01(sc.hot) };
         if (s.bars) this.layer('bars', s.bars, s.bars.fs, s.bars.heat ? heat : {});
@@ -246,7 +248,7 @@ class Dash {
         if (isNum(v) && v > 3) return;
         const x = this.live.dial, now = time();
         this.sweeping = now + 1500;
-        x.glide.p = { t: now / 1000, k: [0.65, 0.8, 1.45], v: [0, 1, 1, 0] }; x.glide.last = { v: 0, t: now / 1000 }; x.rev = 0;      // then it glides from zero to the revs
+        x.glide.p = { t: now / 1000, k: [0.7, 1.45, 1.5], v: [0, 0, 1, 0, 0, 0] }; x.rev = 0;      // then it glides from zero to the revs
         this.path(x);
     }
 
@@ -262,11 +264,14 @@ class Dash {
      */
     revs(sample) {
         const x = this.live.dial, s = this.shown, now = time();
-        if (!s || !x || this.sweeping > now || (sample && now - x.pathAt < this.step * 0.6)) return;
-        const rpm = this.feed.num('rpm'), v = Math.round(Math.max(0, Math.min(1, (rpm || 0) / this.scaleMax())) * 1e4) / 1e4, g = x.glide;
-        if (this.noRamp >= 3) { this.set(x, 'u_path', [0, 1, 2, 3, v, v, v, v], 'vec4'); return; }
-        if (x.rev === undefined || Math.abs(v - x.rev) >= 0.0008) { x.rev = v; x.revAt = now; this.count.revs++; g.to(v, now / 1000); }
-        else if (!g.ends() && now - x.revAt > Math.max(200, g.gap * 2400)) g.settle(now / 1000);
+        if (!s || !x || this.sweeping > now) return;
+        const rpm = this.feed.num('rpm'), v = Math.max(0, Math.min(1, (rpm || 0) / this.scaleMax())), g = x.glide;
+        if (this.noRamp >= 3) { this.set(x, 'u_path', [0, 1, 2, 3, v, 0, v, 0, v, 0, 0, 0], 'vec4'); return; }
+        if (v !== g.z) { g.see(v, now / 1000); this.count.revs++; }                                             // every value counts, also one too soon or too small to send
+        if (x.rev === undefined || Math.abs(v - x.rev) >= EPS) { x.rev = v; x.revAt = now; x.due = true; }
+        if (sample && now - x.pathAt < this.step * 0.6) return;
+        if (x.due) { x.due = false; g.go(now / 1000); }
+        else if (!g.ends(EPS) && now - x.revAt > Math.max(280, g.gap * 3000)) g.settle(now / 1000);
         else return;
         this.path(x, now);
     }
@@ -274,7 +279,7 @@ class Dash {
     path(x, now) {
         const p = x.glide.p, r = (v) => Math.round(v * 1e4) / 1e4;
         x.pathAt = now || time();
-        this.set(x, 'u_path', [((p.t - x.clockAt / 1000) % 3600 + 3600) % 3600].concat(p.k, p.v).map(r), 'vec4');
+        this.set(x, 'u_path', [((p.t - x.clockAt / 1000) % 3600 + 3600) % 3600].concat(p.k, p.v, 0, 0).map(r), 'vec4');
     }
     /** Starts the rev counter's clock, again if it runs: when its layer comes on, and now and then, as the car's clocks may be corrected. */
     setClock(ref) {
@@ -431,7 +436,7 @@ class Dash {
         this.feed.peaks(this.feed.car.data(), time());
         this.measure();
         const x = this.live.dial, now = time();
-        if (x && x.clockAt && (Math.abs(Date.now() - now - x.wall) > 50 || now - x.clockAt > (x.glide.ends() ? CLOCK_OLD : CLOCK_OLDEST))) this.setClock(x.ref);
+        if (x && x.clockAt && (Math.abs(Date.now() - now - x.wall) > 50 || now - x.clockAt > (x.glide.ends(EPS) ? CLOCK_OLD : CLOCK_OLDEST))) this.setClock(x.ref);
         this.refresh();
     }
     /** Every ten seconds while the revs move: how often the car sends them, and whether the app keeps up. In the log and on the settings page. */

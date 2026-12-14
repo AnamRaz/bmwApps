@@ -244,6 +244,7 @@ along when you change a red limit. These colours don't replace BMW's warnings.
 | Units, Pressures, Power | US, UK or metric; psi or bar; hp, PS or kW. |
 | Clock, Time zone | 12 or 24 hours. The car's clock runs on UTC, so pick your zone. |
 | Big number in the middle | Speed, gear, or as the look has it. |
+| Rev needle | How the needle follows the revs. **Quick** has the least delay, **Smooth** is the calmest, **Balanced** is in between. It changes at once, so you can compare them with the engine running. |
 | Updates a second | 30 is the default, and the most the cluster takes. Choose fewer if it ever flickers or drops out. The rev counter moves at every frame of the display either way. |
 | Needle sweep at the start | The needle runs to the end and back once when the car starts. |
 | Turn signals next to the rev counter | See [Turn signals](#turn-signals). |

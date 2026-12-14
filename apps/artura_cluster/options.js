@@ -25,6 +25,7 @@ styles.MODES.forEach((m) => {
 const values = [['off', 'Empty']].concat(pairs(gauges.LIST, 'name'));
 styles.SLOTS.forEach((k) => choice(k, k, values, DEF[k]));
 choice('centre', 'Big number in the middle', [['look', 'As the look has it'], ['speed', 'Speed'], ['gear', 'Gear']], DEF.centre);
+choice('needle', 'Rev needle', [['quick', 'Quick'], ['balanced', 'Balanced'], ['smooth', 'Smooth']], 'balanced');      // glide.js FEEL
 num('bright', 'Brightness', '%', [100, 85, 70, 55, 40], 100);
 num('brightNight', 'Brightness in the dark', '%', [100, 85, 70, 55, 40], 70);      // when the car's light sensor says night; the turn signals stay at full
 bool('turnArrows', 'Turn signals next to the rev counter', true);

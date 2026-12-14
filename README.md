@@ -59,7 +59,11 @@ Plus Artura, Road trip and BMW orange. Change anything afterwards and keep it as
   [bimmer-lab/apps#41](https://github.com/bimmer-lab/apps/pull/41).
 - **The rev counter never waits.** The car sends the revs only 10 to 20 times a second. The app asks for them in between as
   well, and gives the cluster a short path in time instead of a value, so the needle moves at every frame the display draws,
-  also when a value comes late. In a model of it the needle stood still in under 1 % of the frames, against 11 to 28 % in 0.3.0.
+  also when a value comes late.
+- **Quick, but not nervous.** The car's values come a little early or late, and some are 10 to 50 rpm off when the engine works
+  hard. So the app tracks the revs and how fast they change, passes over small strays, and believes a shift at once. The needle's speed
+  never changes suddenly. In a model fed with the revs of a video from a car, the needle twitches about a fifth as much as in
+  0.4.0, with 10 to 20 ms more delay. [Rev needle](docs/guide.md#settings) makes it quicker or smoother.
 - **Little lag.** Everything else goes out up to 30 times a second and glides until just after the next value is due.
 - **Little traffic.** On the bench, a hard demo drive took about 30 messages a second on average and 75 at most. A parked car
   sends almost nothing. The artwork is sent once; only text that changes is redrawn.
@@ -70,7 +74,7 @@ Plus Artura, Road trip and BMW orange. Change anything afterwards and keep it as
 
 ```
 node bench/server.js        # then open http://localhost:8090
-node test/run.js            # 44 checks; run the bench once first, it builds the app
+node test/run.js            # 45 checks; run the bench once first, it builds the app
 ```
 
 Needs Node and Python 3. The page shows the cluster, the drive modes, sliders for the car's values, and the settings page, which
@@ -81,7 +85,9 @@ real one on the car.
 
 ## What is not confirmed
 
-- **How smooth 0.4.0 is in a car.** Its rev counter was made smoother after the first test, and measured on a PC only.
+- **How calm the rev needle of 0.4.1 is in a car.** 0.4.0 was driven: quick, but the needle twitched under hard acceleration. The
+  change since then is tuned on a PC, with the revs read off a video of that car.
+- **How many frames a second the cluster draws.** In that video it looks like about 25 for the needle. No app can be smoother than that.
 - **Turn signals and night dimming** use the signals the car sends to its own systems. BMW's own arrows should stay visible
   [on top of the dash](docs/guide.md#turn-signals), as they do with other cluster apps.
 - **The 48 V battery reading.** A car that doesn't answer shows "NO DATA".

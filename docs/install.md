@@ -65,6 +65,7 @@ Do this once, parked.
 | The G-force dot goes the wrong way | Settings, "Swap left and right in G-force". |
 | The dash is too dark at night | Colours, "Brightness in the dark": 100 % leaves the dimming to the car. |
 | Two turn signals on each side | One is BMW's, which no app can move. Settings, "Turn signals next to the rev counter" turns ours off. |
+| The rev needle twitches, or feels late | Settings, "Rev needle": Smooth against twitching, Quick against the delay. |
 | The rev counter stutters | Look at it with the settings page closed. Still so: the line "revs:" in the app's log says how often the car sends the revs and how long the app ever paused. Please put it in an issue. |
 | The status line says "calm" | Cluster Render dropped out twice within a minute, so the app slowed down until the next start. |
 | BMW's own messages are covered | Settings, "Leave BMW's bottom strip clear". |

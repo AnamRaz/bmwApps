@@ -39,20 +39,27 @@ float slant(float x) { return smoothstep(0.18, 0.26, abs(fract(x / 18.0) - 0.5))
 `;
 
 /**
- * The revs as a path in time (glide.js): u_path[0] = (its start, then three times after it), u_path[1] = the value at each.
- * u_clk is seconds on a clock the cluster runs by itself, 0..3600 and again. A clock far off the path (not started yet):
- * the value the path goes to, so the needle steps but is never wrong.
+ * The revs as a path in time (glide.js): u_path[0] = (its start, then three times after it), then value and speed at each of the
+ * first three. u_clk is seconds on a clock the cluster runs by itself, 0..3600 and again. A clock far off the path (not
+ * started yet): the value the path goes to, so the needle steps but is never wrong.
  */
-const PATH = `uniform vec4 u_path[2];
+const PATH = `uniform vec4 u_path[3];
 uniform float u_clk;
+float bend(float x, float h, vec2 a, vec2 b) {
+    float s = x / max(h, 0.001), u = 1.0 - s;
+    return u * u * ((1.0 + 2.0 * s) * a.x + x * a.y) + s * s * ((3.0 - 2.0 * s) * b.x - u * h * b.y);
+}
 float revs() {
     vec4 t = u_path[0], v = u_path[1];
+    vec2 e = u_path[2].xy;
     float s = u_clk - t.x;
     if (s < -1800.0) s += 3600.0;
-    if (s < -0.25) return v.z;
-    if (s < t.y) return v.x + (v.y - v.x) * max(-1.0, s / max(t.y, 0.001));
-    if (s < t.z) return v.y + (v.z - v.y) * (s - t.y) / max(t.z - t.y, 0.001);
-    return v.z + (v.w - v.z) * min(1.0, (s - t.z) / max(t.w - t.z, 0.001));
+    if (s < -0.25) return e.x;
+    if (s < 0.0) return v.x + v.y * max(s, -0.03);
+    if (s < t.y) return clamp(bend(s, t.y, v.xy, v.zw), 0.0, 1.0);
+    if (s < t.z) return clamp(bend(s - t.y, t.z - t.y, v.zw, e), 0.0, 1.0);
+    float d = max(t.w - t.z, 0.001), x = min(d, s - t.z);
+    return clamp(e.x + e.y * (x - x * x / (2.0 * d)), 0.0, 1.0);
 }
 `;
 
