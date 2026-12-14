@@ -46,6 +46,9 @@ setInterval(() => {
     hu.feed(FES, 'statusSwitchDriveDynamicSport2', { displayBoostPressure: v.boost === null ? 255 : r(n('boost', 0) * 100) });
     hu.feed('de.bmw.infotainment.KombiIF', 'statusRangeTankStatus', { fluidLevelFuelTank: r(n('fuelL', 38)), range: r(n('range', 452)) });
     hu.feed('de.bmw.infrastructure.EnvironmentalInformation', 'ExteriorTemperature', { temperatureExterior: r((n('ambient', 21) + 40) * 2) });
+    if (v.turn !== undefined) hu.feed('de.bmw.body.Light', 'StatusFunctionsIndicators', { controlIndicateDirection: { left: 3, right: 4, both: 8 }[v.turn] || 0 });
+    if (v.night !== undefined) hu.feed('de.bmw.infotainment.vehicle.Vehicle', 'statusDayNightChangeOver', { dayNightChangeOver: v.night ? 2 : 1 });
+    if (v.cruise !== undefined) hu.feed('de.bmw.infotainment.displaydata.DisplayDataServer2', 'functionalLibraryData', { ldmSetSpeed: { ldmSetSpeedColour: v.cruise, ldmSetSpeedValue: v.cruiseSet || 0 } });
     if (v.condition !== undefined) hu.feed('de.bmw.infrastructure.VehicleCondition', 'VehicleCondition', { statusConditionVehicle: v.condition });
     if (v.mEngine !== undefined) hu.feed('de.bmw.infotainment.misc.MDrive', 'controlDisplayMSystems', { controlDisplayEngineMode: v.mEngine });
     hu.feed('de.bmw.infotainment.misc.MDrive', 'dataDisplayGearbox', { displayProgramGearbox: { S: 1, M: 2 }[v.program] || 0 });
@@ -67,6 +70,7 @@ process.on('message', (m) => {
         if (mode === 'manual' && m.mode !== 'manual') { hu.feed('de.bmw.infotainment.vehicle.Vehicle2', 'statusCarSpeed2', { speedVehicleCentreOfGravity: 0 }); hu.settings.set('demo', 'off'); }
         mode = m.mode; v = m.values; press('demo', mode === 'manual' ? 'off' : 'on'); } else if (m.t === 'set') press(m.key, m.value);
     else if (m.t === 'drive') drive = m.value === undefined ? null : m.value;
+    else if (m.t === 'bc') { if (dash) [0, 1, 0].forEach((x) => dash.feed._button(x)); }      // a tap on the stalk's BC button
     else if (m.t === 'tap') {
         const list = (hu.display && hu.display.pageTargets) || [];
         const t = m.key ? list.find((x) => x.key === m.key) : list.find((x) => m.x >= x.x && m.x < x.x + x.w && m.y >= x.y && m.y < x.y + x.h);

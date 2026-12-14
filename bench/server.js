@@ -22,7 +22,7 @@ const { fork, execFileSync } = require('child_process');
 const ROOT = path.join(__dirname, '..'), APP = 'artura_cluster', APP_DIR = path.join(ROOT, 'apps', APP), DATA = path.join(__dirname, '.data');
 const PORT = Number(process.env.BENCH_PORT) || 8090;
 const SOCK = process.platform === 'win32' ? '\\\\.\\pipe\\artura-bench-' + process.pid : path.join(os.tmpdir(), 'artura-bench-' + process.pid + '.sock');
-const MAX_LAYERS = 8, MAX_ASSETS = 16, PIXEL_BYTES = 16 * 1024 * 1024, MAX_MSG = 5529664;
+const MAX_LAYERS = 64, MAX_ASSETS = 16, PIXEL_BYTES = 16 * 1024 * 1024, MAX_MSG = 5529664;
 
 /* ---------- to the browser ---------- */
 const pages = new Set(), lines = [];
@@ -46,6 +46,8 @@ setInterval(() => {
 const layerCount = () => Array.from(things.values()).filter((x) => x.kind === 'effect').length;
 const plain = (x) => ({ ref: x.ref, kind: x.kind, z: x.z, x: x.x, y: x.y, w: x.w, h: x.h, fs: x.fs, format: x.format, uniforms: x.uniforms, anims: x.anims, binds: x.binds });
 
+const RESERVED = /\bu_(mvp|mv|m|v|p|normal)\b/;                 // PROTOCOL.md, Shaders
+const BOOT = Date.now();                                   // an open page of an older bench loads itself again
 let link = null;                                           // the app's connection; POST /cut ends it, as a restart of the service would
 const render = net.createServer((sock) => {
     link = sock;
@@ -80,6 +82,7 @@ const render = net.createServer((sock) => {
             case 'layer': {
                 if (m.kind !== 'effect' || m.target !== 'panel') return refuse('layer', m.ref, 'the bench draws effect layers on the panel only');
                 if (!m.fs || Buffer.byteLength(m.fs) > 65536) return refuse('layer', m.ref, 'a shader is at most 65536 bytes');
+                if (RESERVED.test(m.fs)) return refuse('layer', m.ref, 'the shader uses ' + m.fs.match(RESERVED)[0] + ', a name cluster-render keeps for its own matrices');
                 if (layerCount() >= MAX_LAYERS) return refuse('layer', m.ref, 'more than ' + MAX_LAYERS + ' layers');
                 if (m.x < 0 || m.y < 0 || m.x + m.w > 1920 || m.y + m.h > 720) log('warn', 'layer ' + m.ref + ' runs off the panel');
                 const l = { ref: m.ref, kind: 'effect', z: m.z || 0, x: m.x, y: m.y, w: m.w, h: m.h, fs: m.fs, uniforms: {}, anims: {}, binds: {} };
@@ -196,6 +199,7 @@ const POSTS = {
     '/signals': (b) => ({ t: 'signals', mode: b.mode === 'manual' ? 'manual' : 'demo', values: b.values || {} }),
     '/drive': (b) => ({ t: 'drive', value: b.value }),
     '/setting': (b) => ({ t: 'set', key: b.key, value: b.value }),
+    '/bc': () => ({ t: 'bc' }),
     '/tap': (b) => ({ t: 'tap', key: b.key, x: b.x, y: b.y }),
 };
 const web = http.createServer((req, res) => {
@@ -216,7 +220,7 @@ const web = http.createServer((req, res) => {
         pages.add(res);
         req.on('close', () => pages.delete(res));
         lines.slice(-40).forEach((l) => send(l, res));
-        send({ t: 'all', list: Array.from(things.values()).map(plain), status, now: Date.now() }, res);
+        send({ t: 'all', list: Array.from(things.values()).map(plain), status, now: Date.now(), boot: BOOT }, res);
         if (screen) send({ t: 'screen', n: Date.now() }, res);
     } else { res.writeHead(404); res.end(); }
 });

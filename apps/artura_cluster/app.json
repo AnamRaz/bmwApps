@@ -2,7 +2,7 @@
   "id": "artura_cluster",
   "title": "Artura Cluster",
   "description": "A McLaren Artura style instrument cluster with a look for every drive mode: Electric for Eco Pro, calm for Comfort, a comet dial for Sport, and an M-coloured race dash with shift lights for Sport Plus and Individual. Pick your gauges from 37 values, colours and one-tap setups. Needs Cluster Render.",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "vendor": "custom",
   "loggingId": "OAC2",
   "autostart": true,
@@ -43,12 +43,18 @@
     },
     "de.bmw.infotainment.vehicle.Vehicle": {
       "statusNewCurrentUnitsStatusExt": "rs",
-      "_optional": "the car's own pressure and temperature units, for the tyres"
+      "statusDayNightChangeOver": "rs",
+      "_optional": "the car's own pressure and temperature units, for the tyres; day or night, for the brightness"
     },
     "de.bmw.infotainment.misc.MDrive": {
       "dataDisplayGearbox": "s",
       "controlDisplayMSystems": "rs",
       "_optional": "S or M next to the gear, and an M car's drive mode"
+    },
+    "de.bmw.body.Light": {
+      "StatusFunctionsIndicators": "s",
+      "StatusFunctionsIndicators2": "s",
+      "_optional": "the turn signals next to the rev counter; some cars fill only one of the two"
     },
     "de.bmw.infotainment.vehicle.TPMS": {
       "statusTyrePressure": "rs",
@@ -66,6 +72,14 @@
     "de.bmw.infrastructure.analytics.BasicDataSet": {
       "basicDataSet": "s",
       "_optional": "transmission temperature when the gearbox unit doesn't answer"
+    },
+    "de.bmw.infotainment.displaydata.DisplayDataServer2": {
+      "functionalLibraryData": "rs",
+      "_optional": "cruise control: its state and the set speed"
+    },
+    "de.bmw.infotainment.displaydataserver.DisplayDataServer": {
+      "functionalLibraryData": "rs",
+      "_optional": "the same on cars that only fill the older one"
     }
   },
   "screens": [
@@ -239,7 +253,7 @@
   ],
   "config": {
     "socketPath": "/dev/shm/cluster-render/render.sock",
-    "_units": "Control-unit reads (UDS 22 or OBD 01, read only), made only while something shows the value. name: what feed.js keeps it under; from: candidates tried in order, the first plausible one wins; unless: not asked while that signal is fresh. Sources: boost, baro and intake from cauliflowermossgrape car_vitals (MIT) and cruzen991/Cluster (MIT); trans DID 6000 read on a G22 (ZF 8HP); b48 is MESSWERTE_BATT48 from eDrive (MIT), not yet confirmed on a car; timing, rail, throttle and volts are the OBD-II standard PIDs.",
+    "_units": "Control-unit reads (UDS 22 or OBD 01, read only), made only while something shows the value. name: what feed.js keeps it under; from: candidates tried in order, the first plausible one wins; unless: not asked while that signal is fresh. Sources: boost, baro and intake from cauliflowermossgrape car_vitals (MIT) and cruzen991/Cluster (MIT); trans DID 6000 read on a G22 (ZF 8HP); b48 is MESSWERTE_BATT48 from eDrive (MIT), not yet confirmed on a car; timing, rail, throttle and volts are the OBD-II standard PIDs; bc (the BC button on the stalk, 1 while held) is STAT_BORDCOMPUTER of LENKSTOCK_BLINKER (BDC_G05), LENKSTOCK_BLINKER_TASTER_BC (BDC_G11) and bit 7 of LSS_TASTE (KOMB_G11) in BMW's SGBD files, not yet confirmed on a car.",
     "units": [
       {
         "name": "boostAbs",
@@ -497,6 +511,41 @@
             "signed": true,
             "min": -1000,
             "max": 1000,
+            "timeoutMs": 1500
+          }
+        ]
+      },
+      {
+        "name": "bc",
+        "everyMs": 60,
+        "retryMs": 60000,
+        "from": [
+          {
+            "ecu": 64,
+            "did": "E3B8",
+            "bytes": 1,
+            "at": 5,
+            "min": 0,
+            "max": 1,
+            "timeoutMs": 1500
+          },
+          {
+            "ecu": 64,
+            "did": "D581",
+            "bytes": 1,
+            "at": 0,
+            "min": 0,
+            "max": 1,
+            "timeoutMs": 1500
+          },
+          {
+            "ecu": 96,
+            "did": "D10E",
+            "bytes": 1,
+            "at": 0,
+            "bit": 7,
+            "min": 0,
+            "max": 1,
             "timeoutMs": 1500
           }
         ]

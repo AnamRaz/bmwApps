@@ -4,16 +4,17 @@
  * "Where the design comes from") and scaled to the 1920x720 cluster.
  *
  *   build(art, o) draws the static picture into art and returns the live parts:
- *   { dial | strip, lamps, pow, bars, left, digits: where each moving layer goes and its shader,
+ *   { dial | strip, lamps, pow, bars, left, turnL, turnR, digits: where each moving layer goes and its shader,
  *     cells: [{ id, x, y, w, h, ms, key(), draw(art) }] text that changes, redrawn into art when key() does }
  *
- *   o = { look, get(key), feed, units, mode, scheme, redline, max, panel }
+ *   o = { look, get(key), feed, units, mode, scheme, zones: { yellow, red, cut }, max, panel }
  *
  * What the car hides: the hood curve across the top, BMW's seat belt light (587..626, 663..700) and BMW's own gear
- * letter (1380..1460, 660..720), which stays uncovered.
+ * letter (1380..1460, 660..720), which stays uncovered. BMW draws its warning lights over us, and its turn signals too
+ * (about 742..822 and 1098..1178, 22..69, as idv7lol's VDO theme frames them): they can't be moved, so ours are extra.
  */
 const { PAL, CUT, font, textWidth } = require('./art');
-const { LIST, read, text, isNum } = require('./gauges');
+const { LIST, MIDDLE, read, text, isNum } = require('./gauges');
 const { MODES, SLOTS } = require('./styles');
 const icons = require('./icons');
 const shaders = require('./shaders');
@@ -23,6 +24,7 @@ const GEAR_WINDOW = [1380, 660, 1460, 720];
 const CAMERA = [760, 0, 1160, 110];                       // the driver camera on newer cars
 const BARS = [{ c: 1396, w: 16 }, { c: 1488, w: 16 }, { c: 1604, w: 48 }, { c: 1718, w: 48 }], BAR_Y = 256, BAR_H = 150;
 const GLOW = 26;                                         // room around the bars for full boost's glow
+const TURN = { w: 88, h: 68, pad: 8 };                     // our turn signals
 const LAMPS = 15;
 const RAD = Math.PI / 180;
 
@@ -108,15 +110,16 @@ function build(art, o) {
     art.path(low, FRAME, PAL.LINE);
 
     /* ---------- the rev counter ---------- */
-    const steps = Math.round(o.max / 1000), redAt = o.redline / o.max;
+    const steps = Math.round(o.max / 1000), from = (at, z) => at >= z - 1e-6;
+    const zone = (at) => (from(at, o.zones.red) ? PAL.HOT : from(at, o.zones.yellow) ? PAL.WARN : null);      // the colour of a place on the scale, null before the zones
     if (track) {
         const x0 = camera ? 680 : 480, w = W - 2 * x0, y0 = camera ? 142 : 62, h = camera ? 32 : 46;
         out.strip = { x: x0, y: y0, w, h, fs: shaders.strip({ w, h }) };
         art.path([[x0 - 30, y0 + h - 18], [x0 - 12, y0 + h + 4], [x0 + w + 12, y0 + h + 4], [x0 + w + 30, y0 + h - 18]], FRAME, PAL.LINE);
         for (let i = 0; i <= steps * 2; i++) {
-            const x = x0 + w * i / (steps * 2), red = i / (steps * 2) >= redAt - 1e-6, major = i % 2 === 0;
-            art.line(x, y0 + h + 4, x, y0 + h + (major ? 14 : 9), major ? 2.4 : 1.6, red ? PAL.HOT : PAL.TEXT, major ? 1 : 0.6);
-            if (major) art.text(camera ? 'md' : 'lg', i / 2, x, y0 + h + (camera ? 38 : 46), red ? PAL.HOT : PAL.TEXT, { align: 'center' });
+            const x = x0 + w * i / (steps * 2), pal = zone(i / (steps * 2)) || PAL.TEXT, major = i % 2 === 0;
+            art.line(x, y0 + h + 4, x, y0 + h + (major ? 14 : 9), major ? 2.4 : 1.6, pal, major ? 1 : 0.6);
+            if (major) art.text(camera ? 'md' : 'lg', i / 2, x, y0 + h + (camera ? 38 : 46), pal, { align: 'center' });
         }
         if (!camera) label('RPM x1000', CX, 178);
         if (get('shiftStyle') !== 'off') out.lamps = { x: x0, y: y0 - (camera ? 26 : 32), w, h: camera ? 18 : 22 };
@@ -125,14 +128,16 @@ function build(art, o) {
         const arc = get('powerArc') && strip;
         out.dial = { x: CX - 326, y: CY - 318, w: 652, h: 648, fs: shaders.dial({ w: 652, h: 648, cx: 326, cy: 318, r: R, look, arc }) };
         for (let i = 0; i <= steps; i++) {
-            const a = 225 + 270 * i / steps, red = i / steps >= redAt - 1e-6, pal = red ? PAL.HOT : PAL.TEXT;
+            const a = 225 + 270 * i / steps, in_ = zone(i / steps), pal = in_ === null ? PAL.TEXT : in_;
             const p = polar(a, look === 'electric' ? 252 : look === 'sport' ? 248 : 270), cap = look === 'electric' ? 'md' : 'lg';
-            art.text(cap, i, p[0], p[1] + (cap === 'lg' ? 12.5 : 10), look === 'electric' && !red ? PAL.DIM : pal, { align: 'center' });
+            art.text(cap, i, p[0], p[1] + (cap === 'lg' ? 12.5 : 10), look === 'electric' && in_ === null ? PAL.DIM : pal, { align: 'center' });
             if (look === 'sport') {
                 const n = i < steps ? 5 : 1;
                 for (let k = 0; k < n; k++) {
-                    const b = a + 270 / steps * k / 5, hot = (i + k / 5) / steps >= redAt - 1e-6, q = polar(b, R - 3), s = polar(b, R - (k ? 15 : 28));
-                    art.line(q[0], q[1], s[0], s[1], k ? 1.7 : 3.2, hot ? PAL.HOT : PAL.TEXT, k ? 0.75 : 1);
+                    const at = (i + k / 5) / steps, b = 225 + 270 * at, z = zone(at);
+                    if (k && from(at, o.zones.cut)) continue;             // the stripes are there
+                    const q = polar(b, R - 3), s = polar(b, R - (k ? 15 : 28));
+                    art.line(q[0], q[1], s[0], s[1], k ? 1.7 : 3.2, z === null ? PAL.TEXT : z, k ? 0.75 : 1);
                 }
             } else if (look === 'comfort') {
                 const q = polar(a, R - 12), s = polar(a, R - 22);
@@ -144,6 +149,12 @@ function build(art, o) {
         if (arc) label('POWER', CX, 668);
     }
     if (out.lamps) out.lamps.fs = shaders.lamps({ w: out.lamps.w, h: out.lamps.h, n: LAMPS, gap: track ? 8 : 6, style: get('shiftStyle') });
+
+    /* ---------- the turn signals: where nothing else is, left and right of the dial ---------- */
+    if (get('turnArrows')) {
+        const tx = track ? 690 : 664, ty = track ? 262 : 152;
+        ['turnL', 'turnR'].forEach((n, i) => { out[n] = { x: (i ? 2 * CX - tx : tx) - TURN.w / 2, y: ty - TURN.h / 2, w: TURN.w, h: TURN.h, fs: shaders.turn(Object.assign({ right: !!i }, TURN)) }; });
+    }
 
     /* ---------- the middle: the drive mode, the gear and the speed ---------- */
     const my = track ? (camera ? 248 : 226) : 206;
@@ -172,6 +183,20 @@ function build(art, o) {
         a.text('lg', p, px + 23, py + 36, p === 'M' ? CUT : p === 'S' ? PAL.GEAR : PAL.TEXT, { align: 'center' });
     });
 
+    /* ---------- cruise control, under all of it: green while it holds the speed, grey while it stands by ---------- */
+    if (get('cruise')) {
+        const miles = u.system !== 'metric', now = () => feed.cruise(miles), cy = bigGear ? 636 : 615;
+        cell('cruise', CX - 80, cy - 16, 160, 32, 200, () => { const c = now(); return c ? c.on + '|' + c.set : ''; }, (a) => {
+            const c = now();
+            if (!c) return;
+            const n = c.set === null ? '' : String(c.set), wn = n ? textWidth('md', n) : 0, wu = n ? textWidth('xs', text('speed', 0, u)[1]) : 0, x = CX - (30 + (n ? 8 + wn + 5 + wu : 0)) / 2;
+            icons.draw(a, 'cruise', x + 15, cy, 30, c.on ? PAL.GO : PAL.DIM);
+            if (!n) return;
+            a.text('md', n, x + 38, cy + 10, c.on ? PAL.TEXT : PAL.DIM);
+            a.text('xs', text('speed', 0, u)[1], x + 43 + wn, cy + 10, PAL.DIM);
+        });
+    }
+
     /* ---------- right: four bars, two readouts, the 48 V battery ---------- */
     const slots = SLOTS.map((s) => get(s)), shown = [];
     BARS.forEach((b, i) => {
@@ -180,6 +205,8 @@ function build(art, o) {
         const fat = b.w > 20;
         shown.push({ id: slots[i], x: b.c - b.w / 2, w: b.w, heat: !!g.rise });
         art.rrect(b.c - b.w / 2 - 5, BAR_Y - 5, b.w + 10, BAR_H + 10, 3, PAL.LINE, fat ? 0.9 : 0.6, 1.5);
+        // beside the bar, the middle: where a warm engine should be
+        if (g.norm) [-1, 1].forEach((s) => art.rrect(b.c + s * (b.w / 2 + 11) - 2.5, BAR_Y + BAR_H * (1 - MIDDLE[1]), 5, BAR_H * (MIDDLE[1] - MIDDLE[0]), 1.5, PAL.TEXT, 0.85));
         icons.draw(art, g.icon, b.c, BAR_Y + BAR_H + 32, 30, PAL.TEXT);
         label(g.tag, b.c, BAR_Y + BAR_H + 70, { spacing: 0.6 });
         label(read(slots[i], feed, get, u).unit, b.c, BAR_Y - 14, { spacing: 0 });

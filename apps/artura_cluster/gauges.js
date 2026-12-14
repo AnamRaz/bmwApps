@@ -11,11 +11,12 @@ const isNum = (v) => typeof v === 'number' && isFinite(v);
 const GROUPS = ['Temperatures', 'Pressures', 'Engine', 'Tyres', 'Trip', 'Peaks'];
 /** id -> { group, name (settings page), tag (on the dash), icon, kind, min, max, need (control-unit reads),
  *   cold: blue below; hot: red from here up; low: red from here down; warn: yellow this far before hot (-) or low (+);
+ *   norm: [from, to] once warm, the middle of the bar, never yellow;
  *   tyre: a corner or 'low', judged against that tyre's target; rise: no limit, but it turns yellow, then red, on the
  *   way to its top } */
 const LIST = {
-    oil: { group: 0, name: 'Engine oil', tag: 'OIL', icon: 'oil', kind: 'temp', min: 40, max: 150, cold: 77, warn: -10, hot: (get) => get('warnOil') },
-    coolant: { group: 0, name: 'Water', tag: 'WATER', icon: 'coolant', kind: 'temp', min: 40, max: 130, cold: 70, warn: -4, hot: (get) => get('warnCoolant') },
+    oil: { group: 0, name: 'Engine oil', tag: 'OIL', icon: 'oil', kind: 'temp', min: 40, max: 150, cold: 77, warn: -10, hot: (get) => get('warnOil'), norm: (get) => [get('normOilLo'), get('normOilHi')] },
+    coolant: { group: 0, name: 'Water', tag: 'WATER', icon: 'coolant', kind: 'temp', min: 40, max: 130, cold: 70, warn: -4, hot: (get) => get('warnCoolant'), norm: (get) => [get('normWaterLo'), get('normWaterHi')] },
     trans: { group: 0, name: 'Transmission oil', tag: 'TRANS', icon: 'trans', kind: 'temp', min: 20, max: 140, cold: 50, warn: -10, hot: (get) => get('warnTrans'), need: ['trans'] },
     intake: { group: 0, name: 'Intake air', tag: 'INTAKE', icon: 'intake', kind: 'temp', min: -10, max: 80, warn: -15, hot: (get) => get('warnIntake'), need: ['intake'] },
     ambient: { group: 0, name: 'Outside', tag: 'OUTSIDE', icon: 'ambient', kind: 'temp', min: -20, max: 45, cold: 3 },
@@ -87,13 +88,26 @@ function pressure(p, target) {
     const r = p / target;
     return r < 0.85 ? 'hot' : r < 0.93 || r > 1.15 ? 'warn' : 'ok';
 }
+/** What is normal for a gauge: [from, to], at least a degree apart; null when that isn't known. */
+function normal(g, get) {
+    if (!g.norm) return null;
+    const n = g.norm(get);
+    return [n[0], Math.max(n[1], n[0] + 1)];
+}
+/** Where the normal range sits on a bar, 0..1: around the middle. Below and above it the scale runs on to its ends. */
+const MIDDLE = [0.46, 0.54];
+function place(g, v, max, get) {
+    const n = normal(g, get), on = (a, b, p, q) => p + (q - p) * (v - a) / (b - a);
+    const f = !n ? on(g.min, max, 0, 1) : v < n[0] ? on(g.min, n[0], 0, MIDDLE[0]) : v <= n[1] ? on(n[0], n[1], MIDDLE[0], MIDDLE[1]) : on(n[1], max, MIDDLE[1], 1);
+    return Math.max(0, Math.min(1, f));
+}
 /** How a value is doing: 'ok' | 'cold' | 'warn' | 'hot' | 'none'. */
 function judge(g, v, feed, get) {
     if (!isNum(v)) return 'none';
     if (g.tyre) { const c = g.tyre === 'low' ? feed.lowest() : g.tyre; return pressure(v, c ? feed.target(c) : null); }
-    const hot = typeof g.hot === 'function' ? g.hot(get) : g.hot, w = g.warn || 0;
+    const hot = typeof g.hot === 'function' ? g.hot(get) : g.hot, w = g.warn || 0, n = normal(g, get);
     if ((hot !== undefined && v >= hot) || (g.low !== undefined && v <= g.low)) return 'hot';
-    if ((hot !== undefined && v >= hot + w) || (g.low !== undefined && v <= g.low + w)) return 'warn';
+    if ((hot !== undefined && v >= hot + w && !(n && v <= n[1])) || (g.low !== undefined && v <= g.low + w)) return 'warn';
     return g.cold !== undefined && v < g.cold ? 'cold' : 'ok';
 }
 
@@ -102,7 +116,7 @@ function read(id, feed, get, u) {
     const g = LIST[id];
     if (!g) return null;
     const v = feed.num(id), max = typeof g.max === 'function' ? g.max(get, feed) : g.max, t = text(g.kind, v, u);
-    const frac = isNum(v) ? Math.max(0, Math.min(1, (v - g.min) / (max - g.min))) : 0;
+    const frac = isNum(v) ? place(g, v, max, get) : 0;
     const state = g.rise && isNum(v) ? (frac >= 0.9 ? 'hot' : frac >= 0.65 ? 'warn' : 'ok') : judge(g, v, feed, get);
     return { value: v, frac, state, text: t[0], unit: t[1] };
 }
@@ -112,4 +126,4 @@ function needs(ids) {
     ids.forEach((id) => ((LIST[id] || {}).need || []).forEach((n) => { if (out.indexOf(n) < 0) out.push(n); }));
     return out;
 }
-module.exports = { LIST, GROUPS, text, read, needs, pressure, isNum };
+module.exports = { LIST, GROUPS, MIDDLE, text, read, needs, pressure, isNum };

@@ -44,6 +44,37 @@ function mModeOf(v) {
     return { 1: 'comfort', 2: 'sport', 3: 'plus', KOMFORT: 'comfort', SPORT: 'sport', SPORT_PLUS: 'plus' }[typeof raw === 'string' ? raw.trim().toUpperCase() : raw] || null;
 }
 
+const CRUISE = { OFF: 0, ACTIVE_GREEN: 1, INACTIVE_GREY: 2 };                                        // DisplayDataServer2 ldmSetSpeedColour
+const LDM = { LDM_OFF: 0, LDM_ACTIVE: 1, LDM_UEBERTRETEN: 1, LDM_STANDBY: 2, LDM_CRITICAL: 2, LDM_BRAKE_ONLY: 2, 2: 1, 3: 2, 4: 2, 5: 2 };   // DisplayDataServer ldmSymColor
+/** Cruise control as BMW's cluster is told to draw it: { state: 0 off, 1 holding the speed, 2 standing by; set }, or null. */
+function cruiseOf(colour, names, set) {
+    const c = colour && typeof colour === 'object' ? (colour.name === undefined ? colour.value : colour.name) : colour;
+    const state = names[c] !== undefined ? names[c] : c === 0 || c === 1 || c === 2 ? c : null;
+    return state === null ? null : { state, set: state && isNum(set) && set > 0 && set < 400 ? set : null };
+}
+
+/**
+ * Which way the car indicates: 'left' | 'right' | 'both' (hazards and the like) | 'off', or null when v doesn't say. It
+ * comes as the stalk's state or as the function that flashes the lamps, each a name or a number; a flash that confirms
+ * locking or unlocking is no turn signal.
+ */
+const STALK = ['off', 'left', 'right', 'left', 'right', null, null, null, 'both'];
+const FLASHING = { left: [7, 9, 18, 20, 22], right: [8, 10, 19, 21, 23], both: [1, 5, 6, 11, 12, 13, 16, 17, 24, 25], off: [0, 2, 3, 4, 14, 15, 26] };
+function sideOf(v) {
+    const pick = (x) => (x && typeof x === 'object' ? (x.name === undefined ? x.value : x.name) : x);
+    const read = (x, map) => {
+        const raw = pick(x), s = String(raw === undefined || raw === null ? '' : raw).trim().toUpperCase();
+        if (s === '') return null;
+        if (/^\d+$/.test(s)) return map(Number(s));
+        if (/QUITTIER|ANKUENDIG|REVERSIER|_AUS$/.test(s)) return 'off';
+        return /LINKS/.test(s) ? 'left' : /RECHTS/.test(s) ? 'right' : /WARNBLINK|CRASH|DWA|UEBERFALL|BEIDSEITIG/.test(s) ? 'both' : null;
+    };
+    if (!v || typeof v !== 'object') return null;
+    const stalk = read(v.controlIndicateDirection, (n) => STALK[n] || null);
+    const lamps = read(v.activeFunctionIndicateDirection, (n) => Object.keys(FLASHING).find((k) => FLASHING[k].indexOf(n) >= 0) || null);
+    return stalk && stalk !== 'off' ? stalk : lamps || stalk;
+}
+
 /** What the kit's simulated drive doesn't have. */
 const DEMO = {
     boost: (d) => (d.throttle > 0.9 ? Math.min(1.25, 0.2 + d.rpm / 4200) : d.throttle > 0 ? 0.25 : 0.02),
@@ -59,7 +90,9 @@ class Feed {
     constructor(ctx, get) {
         this.ctx = ctx; this.log = ctx.log; this.get = get;
         this.cfg = ctx.spec.config || {};
-        this.mode = null; this.modeFns = []; this.stateFns = [];
+        this.mode = null; this.modeFns = []; this.stateFns = []; this.turnFns = []; this.nightFns = [];
+        this.sides = ['off', 'off'];                   // the turn signals, as each of the car's two signals has them
+        this.night = false;                            // the car's light sensor
         this.v = {};                                   // name -> [value, when] for what isn't in Car
         this.tyres = { p: {}, t: {}, tgt: {} };       // tgt: the pressure the car wants in each
         this.carUnits = {};
@@ -68,7 +101,10 @@ class Feed {
         this.fesWorks = false; this.mCar = false; this.program = null;
         this.state = undefined; this.stateKnown = null;
         this.trip = { km: 0, ms: 0, at: 0 };
-        this.peak = {};
+        this.peak = {};                                // name -> the highest value, of the last while (setting peakHold) or since a reset
+        this.peakRuns = []; this.peakFor = 0;          // [{ at, v }]: the highest of each slice of that while
+        this.cruiseNow = null; this.cruiseNew = false; this.cruiseVotes = 0; this.cruiseMiles = null;      // cruise control, and its speed's unit (null: not known)
+        this.bcDown = null; this.bcAt = 0;             // the BC button: held now (null: not read yet), last tap
         this.boostRun = [];                            // [when, bar]: the last half second
         const kept = ctx.settings.get('_boost');
         this.learnt = kept && isNum(kept.bar) ? { bar: kept.bar, full: kept.full === true } : { bar: 0, full: false };
@@ -109,7 +145,19 @@ class Feed {
                 statusTargetTyrePressure: tyre('tgt', 'targetPressureTyre', (x) => { const b = this._bar(x); return b >= 1 && b <= 6 ? b : null; }),
                 statusTyreTemperature: tyre('t', 'actualValueTemperatureTyre', (x) => this._tyreC(x)),
             },
+            'de.bmw.body.Light': {
+                StatusFunctionsIndicators: (v) => this._indicate(v, 0),
+                StatusFunctionsIndicators2: (v) => this._indicate(v, 1),
+            },
             'de.bmw.infotainment.vehicle.Vehicle': {
+                // the car's light sensor: 1 day, 2 night, 0 no change
+                statusDayNightChangeOver: (v) => {
+                    let x = v && typeof v === 'object' ? v.dayNightChangeOver : v;
+                    if (x && typeof x === 'object') x = x.name === undefined ? x.value : x.name;
+                    const n = x === 2 || x === 'NACHT' ? true : x === 1 || x === 'TAG' ? false : null;
+                    if (n === null || n === this.night) return;
+                    this.night = n; this.log.info('the car says it is ' + (n ? 'night' : 'day')); this.nightFns.forEach((f) => f());
+                },
                 statusNewCurrentUnitsStatusExt: (v) => {
                     const pick = (map, x) => map[x] || (typeof x === 'string' ? x : null);
                     this.carUnits = {
@@ -129,6 +177,13 @@ class Feed {
                     if (this.bds === undefined) this.bds = raw;
                     if (raw !== this.bds) { this.bds = null; this.put('transBds', raw - 48); }
                 },
+            },
+            // two generations of what the cluster is told to draw; the newer one counts once it has shown anything but "off"
+            'de.bmw.infotainment.displaydata.DisplayDataServer2': {
+                functionalLibraryData: (v) => { const l = v && v.ldmSetSpeed, c = l && cruiseOf(l.ldmSetSpeedColour, CRUISE, l.ldmSetSpeedValue); if (c) this._cruise(c, true); },
+            },
+            'de.bmw.infotainment.displaydataserver.DisplayDataServer': {
+                functionalLibraryData: (v) => { const c = v && cruiseOf(v.ldmSymColor, LDM, v.cruiseCtrlSpeedHUD); if (c) this._cruise(c, false); },
             },
             'de.bmw.infotainment.misc.MDrive': {
                 controlDisplayMSystems: (v) => {
@@ -205,6 +260,45 @@ class Feed {
      * cluster-render turns itself off for good when the cluster goes away twice just after a layer was made, so no
      * layer is made while the car switches on or off, and ours come down when it switches off (the guard in
      * cauliflowermossgrape's Redline, MIT). A car that never sends the state is not held back. */
+    /** The two indicator signals say the same; a car may fill only one, so each counts by itself. */
+    _indicate(v, i) {
+        const s = sideOf(v), was = this.turn();
+        if (s === null) return;
+        this.sides[i] = s;
+        if (this.turn() !== was) this.turnFns.forEach((f) => f());
+    }
+    /** 'left' | 'right' | 'both' | 'off': which way the car indicates. The car says it once, not for each flash. */
+    turn() {
+        if (this.demo()) return { 1: 'left', 3: 'right' }[Math.floor(Date.now() / 4000) % 6] || 'off';
+        return this.drop() ? 'off' : this.sides.find((s) => s !== 'off') || 'off';
+    }
+    _cruise(c, newer) {
+        if (newer && c.state) this.cruiseNew = true;
+        if (newer !== !!this.cruiseNew) return;
+        const was = this.cruiseNow;
+        if (was && was.state === c.state && was.set === c.set) return;
+        this.cruiseNow = c;
+        if (!was || was.state !== c.state) this.log.info('cruise control: ' + ['off', 'holding', 'standing by'][c.state] + ', set ' + c.set);
+    }
+    /**
+     * The set speed comes in the unit the car's own cluster shows, which the signal doesn't name. It is taken to be the app's
+     * until cruise control has held a speed for a while: then the set speed fits the real one in only one of the two.
+     */
+    _cruiseUnit(kmh) {
+        const c = this.cruiseNow;
+        if (!c || c.state !== 1 || !c.set || !(kmh > 30)) return;
+        const r = c.set / kmh, vote = Math.abs(r - 1.02) < 0.06 ? -1 : Math.abs(r * 1.609344 - 1.02) < 0.06 ? 1 : 0;
+        this.cruiseVotes = Math.max(-400, Math.min(400, this.cruiseVotes + vote));
+        if (Math.abs(this.cruiseVotes) >= 100) this.cruiseMiles = this.cruiseVotes > 0;
+    }
+    /** Cruise control: { on: holding the speed, set: in mph (miles) or km/h, or null }; null when it is off. */
+    cruise(miles) {
+        if (this.demo()) return { on: this.mode === 'eco' || this.mode === 'comfort' || !this.mode, set: miles ? 65 : 105 };
+        const c = this.cruiseNow;
+        if (!c || !c.state) return null;
+        const car = this.cruiseMiles === null ? miles : this.cruiseMiles;
+        return { on: c.state === 1, set: c.set === null ? null : Math.round(car === miles ? c.set : car ? c.set * 1.609344 : c.set / 1.609344) };
+    }
     _vehicleState(raw) {
         if (raw === undefined || raw === null) return;
         const n = Car.conditionOf(raw), before = [this.hold(), this.drop()].join();
@@ -232,7 +326,7 @@ class Feed {
             rd = new DidReader(link, { ecu: 18 });
         } catch (e) { this.log.info('control units off: ' + (e && e.message || e)); return; }
         this.unitTimer = setInterval(() => {
-            if (busy || this.demo()) return;
+            if (busy || this.demo() || this.drop()) return;            // a car that is off is left to sleep
             const now = Date.now();
             // the one waiting longest goes first, so a fast one (boost) never starves the rest
             const due = jobs.filter((j) => now >= j.next && (this.needs.indexOf(j.name) >= 0 || (this.look && now < this.look.until && this.look.names.indexOf(j.name) >= 0)) && !(j.unless && this.kept(j.unless, FRESH_MS) !== null));
@@ -243,19 +337,30 @@ class Feed {
                 if (isNum(v)) {
                     if (job.miss || !this.v[job.name]) this.log.info(job.name + ': ' + v.toFixed(2) + ' from control unit ' + job.from[0].ecu);
                     this.put(job.name, v); job.miss = 0;
+                    if (job.name === 'bc') this._button(v);
                 } else if (++job.miss === 3) this.log.info(job.name + ': this car gives no answer; asked again every ' + Math.round((job.retryMs || 60000) / 1000) + ' s');
                 job.next = Date.now() + (job.miss >= 3 ? job.retryMs || 60000 : job.everyMs);
             }).catch((e) => {
                 job.next = Date.now() + (job.retryMs || 60000);
                 this.log.info(job.name + ': ' + (e && e.message || e));
             }).then(() => { busy = false; });
-        }, 80);
+        }, 40);
+    }
+    /** The BC button on the stalk: a tap clears the peaks. Held since before the first read is not a tap. */
+    _button(v) {
+        const was = this.bcDown;
+        this.bcDown = v === 1;
+        if (!this.bcDown || was !== false || !this.get('bcReset')) return;
+        this.bcAt = Date.now();
+        this.log.info('BC button: peaks cleared');
+        this.resetPeaks();
     }
     /** Has this read failed often enough to say the car doesn't have it? */
     silent(name) { const j = this.jobs.find((x) => x.name === name); return !!j && j.miss >= 3; }
 
     /* ---------- samples: trip, peaks, smoothed g ---------- */
-    resetTrip() { this.trip = { km: 0, ms: 0, at: 0 }; this.peak = {}; }
+    resetTrip() { this.trip = { km: 0, ms: 0, at: 0 }; this.resetPeaks(); }
+    resetPeaks() { this.peak = {}; this.peakRuns = []; }
     _sample(d, t) {
         const T = this.trip, dt = T.at ? Math.max(0, Math.min(1000, t - T.at)) : 0;
         T.at = t;
@@ -263,8 +368,25 @@ class Feed {
         const k = Math.min(1, dt / 120);
         if (isNum(d.gLat)) this.g.lat += (d.gLat - this.g.lat) * k;
         if (isNum(d.gLong)) this.g.long += (d.gLong - this.g.long) * k;
-        if (!d.demo) this._learn(t);
-        const top = (n, v) => { if (isNum(v) && !(this.peak[n] >= v)) this.peak[n] = v; };
+        if (!d.demo) { this._learn(t); if (dt) this._cruiseUnit(d.speed); }
+        this.peaks(d, t);
+    }
+    /**
+     * The highest values. With a hold time they are those of the last so many seconds: kept per slice, a twentieth of that
+     * time each, so an old peak makes way for the next highest one and not for nothing. Also called once a second, for a
+     * parked car that sends nothing new.
+     */
+    peaks(d, t) {
+        const hold = this.get('peakHold') * 1000, runs = this.peakRuns;
+        if (hold !== this.peakFor) { this.peakFor = hold; runs.length = 0; if (hold) runs.push({ at: t, v: Object.assign({}, this.peak) }); }
+        if (hold && (!runs.length || t - runs[runs.length - 1].at >= hold / 20)) {
+            runs.push({ at: t, v: {} });
+            let gone = false;
+            while (runs.length > 1 && t - runs[1].at >= hold) { runs.shift(); gone = true; }
+            if (gone) { this.peak = {}; runs.forEach((r) => Object.keys(r.v).forEach((n) => { if (!(this.peak[n] >= r.v[n])) this.peak[n] = r.v[n]; })); }
+        }
+        const now = hold ? runs[runs.length - 1].v : null;
+        const top = (n, v) => { if (!isNum(v)) return; if (!(this.peak[n] >= v)) this.peak[n] = v; if (now && !(now[n] >= v)) now[n] = v; };
         top('torque', d.torque); top('power', this.num('power')); top('boost', this.num('boost'));
         top('lat', Math.abs(this.g.lat)); top('accel', Math.max(0, this.g.long)); top('brake', Math.max(0, -this.g.long)); top('speed', d.speed);
     }

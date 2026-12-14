@@ -35,13 +35,18 @@ Plus Artura, Road trip and BMW orange. Change anything afterwards and keep it as
 
 ## Colours that mean something
 
-![Full boost in Sport: arrows run up the red boost bar, water and oil are yellow](docs/images/full-boost.png)
+![Full boost in Sport: chevrons run up the red boost bar, water and oil are yellow](docs/images/full-boost.png)
 
-- **Temperatures** are M blue while they warm up, then yellow and red towards their limits. The limits are yours to change.
+- **Revs** turn yellow 1000 rpm before the redline and striped red past the fuel cutoff. While the oil is cold, yellow and red start
+  lower and move up as it warms.
+- **Temperatures** are M blue while they warm up, then yellow and red towards their limits. Oil and water sit in
+  the middle of their bars when they are normal. All limits are yours to change.
 - **Tyres** turn yellow and red against the pressures the car itself asks for.
-- **Boost** goes from neutral to red on the way up. The scale learns the most your engine makes, and light runs through
-  the bar at full boost.
+- **Boost** goes from neutral to red on the way up. The scale learns the most your engine makes, and chevrons
+  run up the bar, faster the closer you get to it.
 - **D, S or M** next to the gear, as the car reports it.
+- **Turn signals** light up left and right of the middle, at full colour even when the dash dims at night.
+- **Cruise control** under the speed: green while it holds the speed, grey while it stands by.
 
 [All limits and where they come from](docs/guide.md#warnings)
 
@@ -61,7 +66,7 @@ Plus Artura, Road trip and BMW orange. Change anything afterwards and keep it as
 
 ```
 node bench/server.js        # then open http://localhost:8090
-node test/run.js            # 32 checks; run the bench once first, it builds the app
+node test/run.js            # 41 checks; run the bench once first, it builds the app
 ```
 
 Needs Node and Python 3. The page shows the cluster, the drive modes, sliders for the car's values, and the settings page, which
@@ -73,7 +78,13 @@ real one on the car.
 ## What is not confirmed
 
 - **The app in a real cluster.** Positions follow the known limits: the hood's edge, the seat belt light and BMW's gear letter.
+- **Turn signals and night dimming** use the signals the car sends to its own systems. BMW's own arrows should stay visible
+  [on top of the dash](docs/guide.md#turn-signals), as they do with other cluster apps.
 - **The 48 V battery reading.** A car that doesn't answer shows "NO DATA".
+- **Cruise control** uses the signals the car sends for its own cluster. One of the two is reported to work on an X4 M by another project;
+  neither was tested with this app.
+- **The BC button on the stalk**, which clears the peaks: read as BMW's diagnostic files describe it. [The Peaks page](docs/guide.md#peaks) says
+  whether your car reports it.
 - **Transmission temperature** was read this way on a G22 with the 8-speed ZF; other gearboxes may not answer.
 - **Full M cars** (M3, M5, X3 M and so on) have no Sport Individual in their menus, so on those the app follows the engine setting in M Setup:
   Efficient, Sport or Sport Plus. Every other BMW reports Sport Individual and the app shows it. Neither is tested here on a car.

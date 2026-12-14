@@ -25,9 +25,9 @@ const C = { bg: '#050607', text: '#f1f3f5', dim: '#8f969e', label: '#767e87', li
 const TABS = [['setups', 'Setups'], ['modes', 'Drive modes'], ['gauges', 'Gauges'], ['colours', 'Colours'], ['engine', 'Engine'], ['warnings', 'Warnings'], ['settings', 'Settings']];
 const MINE = ['my1', 'my2', 'my3'];
 const SLOT_NAMES = { bar1: 'Bar 1', bar2: 'Bar 2', bar3: 'Bar 3 (wide)', bar4: 'Bar 4 (wide)', read1: 'Readout left', read2: 'Readout right', list1: 'My list 1', list2: 'My list 2', list3: 'My list 3', list4: 'My list 4', list5: 'My list 5' };
-const ENGINE = ['redline', 'shiftBefore', 'shiftStyle', 'shiftRow', 'coldGuard', 'powerArc', 'engineKw', 'engineNm', 'boostMax', 'boostFx', 'tankLitres', 'fuelRow'];
-const WARN = ['warnOil', 'warnCoolant', 'warnTrans', 'warnIntake', 'tyreFront', 'tyreRear'];
-const GENERAL = ['units', 'pressUnit', 'powerUnit', 'clock', 'timeZone', 'centre', 'rate', 'sweep', 'show48', 'gFlip', 'cameraNotch', 'keepStrip', 'autoStart', 'demo'];
+const ENGINE = ['redline', 'yellowBefore', 'cutPast', 'shiftBefore', 'shiftStyle', 'shiftRow', 'coldGuard', 'powerArc', 'engineKw', 'engineNm', 'boostMax', 'boostFx', 'tankLitres', 'fuelRow'];
+const WARN = ['warnOil', 'normOilLo', 'normOilHi', 'warnTrans', 'tyreFront', 'warnCoolant', 'normWaterLo', 'normWaterHi', 'warnIntake', 'tyreRear'];
+const GENERAL = ['units', 'pressUnit', 'powerUnit', 'clock', 'timeZone', 'centre', 'rate', 'sweep', 'turnArrows', 'cruise', 'show48', 'gFlip', 'cameraNotch', 'keepStrip', 'autoStart', 'demo'];
 const hex = (c) => '#' + c.map((v) => (v < 16 ? '0' : '') + Math.round(v).toString(16)).join('');
 
 // the kit's own header and settings sheet in this page's colour
@@ -65,8 +65,12 @@ class Page {
         if (k === 'boostMax' && !v) return 'Learns your engine' + (this.get(k) ? '' : ': ' + gauges.text('press', this.dash.feed.boostTop(), u).join(' '));
         const kind = { engineKw: 'power', engineNm: 'torque', boostMax: 'press' }[k];
         if (kind) return gauges.text(kind, v, u).join(' ');
-        if (/^warn/.test(k)) return gauges.text('temp', v, u).join(' ');
+        if (/^norm/.test(k) && u.system !== 'us') return v + ' °C';
+        if (/^(warn|norm)/.test(k)) return gauges.text('temp', v, u).join(' ');
         if (k === 'tyreFront' || k === 'tyreRear') return v ? gauges.text('press', v, u).join(' ') : 'What the car asks for';
+        if (k === 'peakHold') return !v ? 'Until you reset them' : v < 60 ? v + ' seconds' : v === 60 ? '1 minute' : v / 60 + ' minutes';
+        if (k === 'yellowBefore') return v ? 'From ' + (this.get('redline') - v) + ' rpm' : 'Off';
+        if (k === 'cutPast') return v < 0 ? 'Not shown' : this.get('redline') + v + ' rpm';
         if (k === 'shiftBefore') return v ? v + ' rpm before' : 'At the redline';
         return v + (s.unit ? ' ' + s.unit : '');
     }
@@ -191,7 +195,8 @@ class Page {
         const ids = Object.keys(gauges.LIST).filter((id) => gauges.LIST[id].group === this.group), cols = 2, cw = (w - 12) / cols, ch = Math.min(62, Math.floor((bottom - 104) / Math.ceil(ids.length / cols)) - 8);
         // ask for what is on view, so the numbers here are live even for values no slot shows yet
         if (this.asked !== this.group) { this.asked = this.group; this.askT = Date.now(); }
-        feed.look = { names: gauges.needs(ids), until: Date.now() + 3000 };
+        const peaks = gauges.GROUPS[this.group] === 'Peaks';
+        feed.look = { names: gauges.needs(ids).concat(peaks && get('bcReset') ? ['bc'] : []), until: Date.now() + 3000 };
         ids.forEach((id, i) => {
             const g = gauges.LIST[id], gx = x + (i % cols) * (cw + 12), y = 102 + Math.floor(i / cols) * (ch + 8), on = get(this.slot) === id, r = gauges.read(id, feed, get, u);
             box(cv, gx, y, cw, ch, on);
@@ -201,6 +206,17 @@ class Page {
                 { align: 'right', font: none ? 'label' : 'bold', literal: true });
             cv.target(gx, y, cw, ch, () => this.set(this.slot, id), 'value:' + id, 12);
         });
+        if (peaks) this.peaksRows(cv, x, 102 + Math.ceil(ids.length / cols) * (ch + 8) + 10, w);
+    }
+    /** How long the peaks are kept, the BC button, and what this car says about that button. */
+    peaksRows(cv, x, y, w) {
+        const f = this.dash.feed, on = this.get('bcReset');
+        this.row(cv, x, y, w, 'peakHold', null, 46);
+        this.row(cv, x, y + 54, w, 'bcReset', null, 46);
+        const say = !on ? '' : Date.now() - f.bcAt < 4000 ? 'BC tapped: peaks cleared' : f.demo() ? 'The BC button is read once the car sends its own data'
+            : f.silent('bc') ? 'This car does not report the BC button' : f.bcDown === null ? 'Asking the car for the BC button' : 'This car reports the BC button: tap it to try';
+        cv.text(say, x + 2, y + 134, 16, Date.now() - f.bcAt < 4000 ? C.onHi : C.dim, { literal: true });
+        button(cv, x + w - 190, y + 108, 190, 40, 'Reset peaks now', () => { f.resetPeaks(); this.kick(); }, 'peaks:reset');
     }
 
     /* ---------- Colours ---------- */
@@ -217,14 +233,15 @@ class Page {
             [sc.head, sc.gear].concat(sc.lights).forEach((c, j) => cv.circle(x + 107 + j * 20, y + h / 2 + 19, 6, hex(c)));
             cv.target(x, y, w, h, () => { this.set(k, id); this.dash.show(mode); }, 'scheme:' + id, 14);
         });
-        this.row(cv, X0, bottom - 50, 620, 'bright');
+        this.row(cv, X0, bottom - 50, 410, 'bright');
+        this.row(cv, X0 + 424, bottom - 50, 450, 'brightNight');
         button(cv, X1 - 330, bottom - 46, 330, 42, 'Use these colours in every mode', () => { const o = {}; styles.MODES.forEach((m) => { o[styles.key('colour', m)] = v; }); this.dash.apply(o); this.kick(); }, 'scheme:all');
     }
 
     /* ---------- Engine, Settings ---------- */
     engineTab(cv, bottom) { this.rows(cv, bottom, ENGINE, "Your engine's data: it sets the ends of the scales and the shift lights"); }
     warningsTab(cv, bottom) {
-        this.rows(cv, bottom, WARN, 'Blue while it warms up, yellow a little before the limit, red from it on');
+        this.rows(cv, bottom, WARN, 'Blue while it warms up, yellow a little before the limit, red from it on. Normal is the middle of the oil and water bars.', 46);
         const f = this.dash.feed, u = this.dash.units(), car = ['FL', 'RL'].map((c) => f.tyre('tgt', c)), say = (v) => gauges.text('press', v, u).join(' ');
         const lines = [
             car[0] === null && car[1] === null ? 'This car has not said which tyre pressures it wants. Until it does, or you pick your own, yellow is ' + say(2.1) + ' and red ' + say(1.9) + '.'
@@ -232,12 +249,12 @@ class Page {
             'Tyres: yellow from 7 % under the target or 15 % over it, red from 15 % under.',
             'Temperatures: the car gives no limits. Oil and water: what B58 owners and tuners report. Transmission and intake: cautious guesses.',
         ];
-        lines.forEach((s, i) => cv.text(s, X0 + 2, 318 + i * 28, 16, C.dim, { literal: true }));
+        lines.forEach((s, i) => cv.text(s, X0 + 2, 384 + i * 26, 16, C.dim, { literal: true }));
     }
     settingsTab(cv, bottom) { this.rows(cv, bottom, GENERAL, 'Settings'); }
-    rows(cv, bottom, keys, title) {
+    rows(cv, bottom, keys, title, most) {
         label(cv, X0, 70, title);
-        const per = Math.ceil(keys.length / 2), gap = 20, w = (XW - gap) / 2, h = Math.min(58, Math.floor((bottom - 84) / per) - 8);
+        const per = Math.ceil(keys.length / 2), gap = 20, w = (XW - gap) / 2, h = Math.min(most || 58, Math.floor((bottom - 84) / per) - 8);
         keys.forEach((k, i) => this.row(cv, X0 + Math.floor(i / per) * (w + gap), 84 + (i % per) * (h + 8), w, k, null, h));
     }
     /** A setting: a switch for on / off, else its value; a tap turns it or opens its choices. */

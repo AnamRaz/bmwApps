@@ -2,7 +2,8 @@
 /**
  * shaders.js - the fragment shaders, GLSL ES 1.00. v_uv is (0,0) at a layer's top left.
  *
- * Each moving layer takes one uniform, u_v, that the cluster animates by itself between the values we send
+ * Never name a uniform u_v, u_m, u_p, u_mv, u_mvp or u_normal: cluster-render fills those with its own matrices.
+ * Each moving layer takes one uniform, u_val, that the cluster animates by itself between the values we send
  * (dash.js glide), so needles and bars move at the display's own frame rate whatever the data rate is.
  * The layers are small and the arithmetic short on purpose: the cluster's GPU also draws BMW's own maps.
  */
@@ -10,17 +11,31 @@ const f = (n) => { const s = String(Math.round(n * 1e4) / 1e4); return /[.e]/.te
 const HEAD = 'precision highp float;\nvarying vec2 v_uv;\n';
 
 /**
- * Full boost (dash.js surge): u_full fades the effect in and out, u_t runs 0..1 over and over, so streak(x - u_t) is a
- * band of light with a soft tail that travels one step a turn.
+ * Towards full boost (dash.js surge): u_full is how bright the chevrons are, u_t rises by 1 over and over, so streak(x - u_t)
+ * is a band of light with a sharp front and a soft tail that travels one step a turn. At full boost the bar glows too.
  */
 const FULL = `uniform float u_full;
 uniform float u_t;
-float streak(float x) { float s = fract(x); return smoothstep(0.35, 0.9, s) * (1.0 - smoothstep(0.9, 1.0, s)); }
+float streak(float x) { float s = fract(x); return smoothstep(0.4, 0.88, s) * (1.0 - smoothstep(0.88, 0.96, s)); }
 `;
 /** A value that turns yellow, then red, on its way up. */
 const HEAT = `uniform vec3 u_warn;
 uniform vec3 u_hot;
 vec3 heat(vec3 c, float v) { return mix(mix(c, u_warn, smoothstep(0.45, 0.68, v)), u_hot, smoothstep(0.7, 0.92, v)); }
+`;
+
+/**
+ * The rev counter's zones, as places a on its scale: yellow from u_yel, red from u_red, striped red from u_cut (over 1: no
+ * stripes). zone() colours c; e: how soft the edge is. slant() is the stripes, x pixels along.
+ */
+const ZONES = `uniform vec3 u_warn;
+uniform vec3 u_hot;
+uniform float u_yel;
+uniform float u_red;
+uniform float u_cut;
+float from(float at, float a, float e) { return smoothstep(at - e, at + e, a); }
+vec3 zone(vec3 c, float a, float e) { return mix(mix(c, u_warn, from(u_yel, a, e)), u_hot, from(u_red, a, e)); }
+float slant(float x) { return smoothstep(0.18, 0.26, abs(fract(x / 18.0) - 0.5)); }
 `;
 
 /** Black behind everything, with a window (x0, y0, x1, y1 in pixels) BMW's own gear letter shows through. */
@@ -33,19 +48,19 @@ void main() {
 }`;
 }
 
-/** The static picture: 3 bits of palette place and 5 of coverage a pixel (art.js). */
+/** The static picture: 4 bits of palette place and 4 of coverage a pixel (art.js). */
 const ART = HEAD + `
 uniform sampler2D u_art;
 uniform sampler2D u_pal;
 void main() {
     float b = floor(texture2D(u_art, v_uv).r * 255.0 + 0.5);
-    float i = floor(b / 32.0);
-    vec3 c = texture2D(u_pal, vec2((i + 0.5) / 8.0, 0.5)).rgb;
-    gl_FragColor = vec4(c, (b - i * 32.0) / 31.0);
+    float i = floor(b / 16.0);
+    vec3 c = texture2D(u_pal, vec2((i + 0.5) / 16.0, 0.5)).rgb;
+    gl_FragColor = vec4(c, (b - i * 16.0) / 15.0);
 }`;
 
 /**
- * The round dials. u_v = (rpm, power, 0), each 0..1 of its scale. d: { w, h, cx, cy, r, look, arc }.
+ * The round dials. u_val = (rpm, power, 0), each 0..1 of its scale. d: { w, h, cx, cy, r, look, arc }.
  * The rpm ring runs 270 degrees from lower left; the power arc closes the gap at the bottom.
  */
 function dial(d) {
@@ -57,23 +72,25 @@ function dial(d) {
         float body = smoothstep(R - 62.0, R, r) * (1.0 - smoothstep(R, R + 1.5, r));
         float rim = 1.0 - smoothstep(1.2, 2.6, abs(r - R + 2.0));
         al = lit * max(body * body * run * run * 0.85, rim * (0.3 + 0.7 * run));
-        c = mix(mix(u_tail, u_head, run), u_hot, max(smoothstep(u_red - 0.004, u_red + 0.004, a), u_flash));
+        c = mix(zone(mix(u_tail, u_head, run), a, 0.003), u_hot, u_flash);
+        // the zones stay in view ahead of the needle: a line at the rim, then the stripes
+        float line = 1.0 - smoothstep(2.0, 3.2, abs(r - R + 2.0));
+        al = max(al, in_ * max(line * 0.8, past * wide * slant(along)));
         float n = abs(a - v) * px;
         float bar = (1.0 - smoothstep(1.6, 3.2, n)) * step(R - 44.0, r) * step(r, R + 3.0);
         float glow = (1.0 - smoothstep(0.0, 26.0, n)) * smoothstep(R - 60.0, R - 10.0, r) * (1.0 - smoothstep(R, R + 8.0, r)) * 0.5;
-        vec3 tip = mix(u_head, u_hot, max(step(u_red, v), u_flash));
+        vec3 tip = mix(zone(u_head, v, 0.0005), u_hot, u_flash);
         c = mix(c, tip, clamp(glow * 2.0 + bar, 0.0, 1.0)); c = mix(c, vec3(1.0), bar * 0.75);
         al = max(al, max(bar, glow));`,
         // the calm one: a thin ring with a soft light under the lit part
         comfort: `
         float run = clamp(a / max(v, 0.001), 0.0, 1.0);
         float lit = clamp((v - a) * px + 0.5, 0.0, 1.0);
-        float hot = smoothstep(u_red - 0.002, u_red + 0.002, a);
-        float thin = (1.0 - smoothstep(3.0, 4.4, abs(r - R + 4.0))) * step(0.0, a) * step(a, 1.0);
+        float thin = mix(1.0 - smoothstep(3.0, 4.4, abs(r - R + 4.0)), wide * slant(along), past) * step(0.0, a) * step(a, 1.0);
         float soft = smoothstep(R - 46.0, R - 4.0, r) * (1.0 - smoothstep(R - 4.0, R, r));
-        c = mix(mix(u_tail, u_head, 0.35 + 0.65 * run), u_hot, max(hot, u_flash));
-        al = max(thin * mix(mix(0.22, 0.55, hot), 1.0, lit), lit * soft * run * 0.34);
-        if (lit < 0.5) c = mix(vec3(0.62), u_hot, hot);
+        c = mix(zone(mix(u_tail, u_head, 0.35 + 0.65 * run), a, 0.002), u_hot, u_flash);
+        al = max(thin * mix(mix(mix(0.22, 0.6, in_), 0.9, past), 1.0, lit), lit * soft * run * 0.34);
+        if (lit < 0.5) c = zone(vec3(0.62), a, 0.002);
         float n = abs(a - v) * px;
         float bar = (1.0 - smoothstep(2.0, 3.4, n)) * step(R - 22.0, r) * step(r, R + 2.0);
         c = mix(c, vec3(1.0), bar); al = max(al, bar);`,
@@ -83,10 +100,9 @@ function dial(d) {
         float run = clamp(a / max(v, 0.001), 0.0, 1.0);
         float on = step(0.0, a) * step(a, u_red);
         float band = (1.0 - smoothstep(R - 1.0, R + 0.5, r)) * smoothstep(R - 30.5, R - 29.0, r);
-        float thin = (1.0 - smoothstep(1.2, 2.4, abs(r - R + 2.0))) * step(u_red, a) * step(a, 1.0);
-        c = mix(vec3(0.42), mix(u_tail, u_head, 0.25 + 0.75 * run), lit);
-        c = mix(c, u_hot, max(thin, u_flash * lit));
-        al = max(max(band * mix(0.42, 1.0, lit) * on, thin), band * lit);
+        float thin = max(1.0 - smoothstep(1.2, 2.4, abs(r - R + 2.0)), band * past * slant(along)) * step(u_red, a) * step(a, 1.0);
+        c = mix(zone(mix(vec3(0.42), mix(u_tail, u_head, 0.25 + 0.75 * run), lit), a, 0.001), u_hot, u_flash * lit);
+        al = max(max(band * mix(mix(0.42, 0.5, in_), 1.0, lit) * on, thin), band * lit * mix(1.0, 0.6, past));
         float n = abs(a - v) * px;
         float bar = (1.0 - smoothstep(1.6, 3.0, n)) * step(R - 36.0, r) * step(r, R + 3.0);
         c = mix(c, vec3(1.0), bar); al = max(al, bar);`,
@@ -95,17 +111,15 @@ function dial(d) {
     if (p.y > 0.0) {
         float q = (degrees(atan(p.x, p.y)) + 33.0) / 66.0;
         float w = (1.0 - smoothstep(2.6, 4.0, abs(r - R - 7.0))) * step(0.0, q) * step(q, 1.0);
-        float on = clamp((u_v.y - q) * 360.0 + 0.5, 0.0, 1.0);
+        float on = clamp((u_val.y - q) * 360.0 + 0.5, 0.0, 1.0);
         if (w > 0.0) { c = mix(vec3(0.5), mix(u_tail, u_head, q), on); al = w * mix(0.4, 1.0, on); }
     }`;
     return HEAD + `
-uniform vec3 u_v;
+uniform vec3 u_val;
 uniform vec3 u_tail;
 uniform vec3 u_head;
-uniform vec3 u_hot;
-uniform float u_red;
 uniform float u_flash;
-const float R = ${f(d.r)};
+${ZONES}const float R = ${f(d.r)};
 void main() {
     vec2 p = v_uv * vec2(${f(d.w)}, ${f(d.h)}) - vec2(${f(d.cx)}, ${f(d.cy)});
     float r = length(p);
@@ -113,7 +127,9 @@ void main() {
     float al = 0.0;
     float a = (degrees(atan(p.x, -p.y)) + 135.0) / 270.0;
     if (r > R - 90.0 && a > -0.02 && a < 1.02) {
-        float v = u_v.x, px = r * 4.712389;
+        float v = u_val.x, px = r * 4.712389;
+        float in_ = from(u_yel, a, 0.001) * step(a, 1.0), past = from(u_cut, a, 0.0006) * step(a, 1.0);
+        float wide = smoothstep(R - 18.5, R - 17.5, r) * (1.0 - smoothstep(R - 0.5, R + 0.5, r)), along = a * R * 4.712389 - r;
 ${ring}
     }
 ${arc}
@@ -124,35 +140,34 @@ ${arc}
 /** The Track look's strip: rpm left to right across s.w pixels. */
 function strip(s) {
     return HEAD + `
-uniform vec3 u_v;
+uniform vec3 u_val;
 uniform vec3 u_tail;
 uniform vec3 u_head;
-uniform vec3 u_hot;
-uniform float u_red;
 uniform float u_flash;
-const float W = ${f(s.w)};
+${ZONES}const float W = ${f(s.w)};
 void main() {
-    float x = v_uv.x * W, y = v_uv.y * ${f(s.h)}, v = u_v.x * W;
+    float x = v_uv.x * W, y = v_uv.y * ${f(s.h)}, v = u_val.x * W;
     float lit = clamp(v - x + 0.5, 0.0, 1.0), run = clamp(x / max(v, 1.0), 0.0, 1.0);
-    float hot = smoothstep(u_red * W - 1.0, u_red * W + 1.0, x);
-    vec3 c = mix(mix(u_tail, u_head, run), u_hot, max(hot, u_flash));
+    float a = v_uv.x, e = 1.0 / W, past = from(u_cut, a, e);
+    vec3 c = mix(zone(mix(u_tail, u_head, run), a, e), u_hot, u_flash);
     float al = lit * (0.25 + 0.75 * run) * (0.55 + 0.45 * v_uv.y);
-    al = max(al, (1.0 - lit) * mix(0.10, 0.22, hot));
+    al = max(al, (1.0 - lit) * mix(mix(0.10, 0.24, from(u_yel, a, e)), 0.34, from(u_red, a, e)) * (1.0 - past));
+    al = max(al * mix(1.0, 0.6, past), past * slant(x + y) * 0.95);
     float n = abs(x - v), bar = 1.0 - smoothstep(1.6, 3.2, n), glow = (1.0 - smoothstep(0.0, 34.0, n)) * 0.6;
-    c = mix(c, mix(u_head, u_hot, max(step(u_red * W, v), u_flash)), glow);
+    c = mix(c, mix(zone(u_head, u_val.x, 0.0005), u_hot, u_flash), glow);
     c = mix(c, vec3(1.0), bar);
     gl_FragColor = vec4(c, max(al, max(bar, glow)));
 }`;
 }
 
 /**
- * The shift lights: n lamps over s.w pixels. u_v.x = 0..1 of the way from the first lamp to the shift point.
+ * The shift lights: n lamps over s.w pixels. u_val.x = 0..1 of the way from the first lamp to the shift point.
  * style 'blocks': left to right, as the Artura's; 'gt': from both ends to the middle. Past the shift point
  * u_flash turns every lamp to the last colour, on and off.
  */
 function lamps(s) {
     return HEAD + `
-uniform vec3 u_v;
+uniform vec3 u_val;
 uniform vec3 u_a;
 uniform vec3 u_b;
 uniform vec3 u_c;
@@ -166,7 +181,7 @@ void main() {
     float shape = 1.0 - smoothstep(-0.5, 1.0, d);
     float at = ${s.style === 'gt' ? '1.0 - abs(i + 0.5 - N * 0.5) / (N * 0.5)' : '(i + 0.5) / N'};
     vec3 c = at < 0.3334 ? u_a : at < 0.6667 ? u_b : u_c;
-    float on = step(at, u_v.x);
+    float on = step(at, u_val.x);
     c = mix(c, u_c, step(0.5, u_flash));
     on = u_flash > 0.5 ? step(1.5, u_flash) : on;
     gl_FragColor = vec4(mix(vec3(0.5), c, on), shape * mix(0.16, 1.0, on));
@@ -174,17 +189,17 @@ void main() {
 }
 
 /**
- * Up to four upright bars in a box of s.w x s.h with s.pad around it. bars: [{ x, w, heat }] in box pixels; u_v: how full
- * each is. A heat bar (boost) turns yellow and red as it fills; at full boost arrows of light run up it and it glows.
+ * Up to four upright bars in a box of s.w x s.h with s.pad around it. bars: [{ x, w, heat }] in box pixels; u_val: how full
+ * each is. A heat bar (boost) turns yellow and red as it fills; towards full boost chevrons run up it, and at full boost it glows.
  */
 function bars(s) {
     const any = s.bars.some((b) => b.heat);
     const one = (b, i) => `
-    if (x > ${f(b.x)} && x < ${f(b.x + b.w)}) { v = u_v.${'xyzw'[i]}; c = ${b.heat ? `heat(u_c${i}, v); wave = streak((y + abs(x - ${f(b.x + b.w / 2)}) * 0.8) / 34.0 - u_t) * u_full` : 'u_c' + i}; }`;
+    if (x > ${f(b.x)} && x < ${f(b.x + b.w)}) { v = u_val.${'xyzw'[i]}; c = ${b.heat ? `heat(u_c${i}, v); wave = streak((y + abs(x - ${f(b.x + b.w / 2)}) * 0.8) / 34.0 - u_t) * u_full` : 'u_c' + i}; }`;
     const glow = s.bars.filter((b) => b.heat).map((b) => `
         d = min(d, length(max(abs(vec2(x - ${f(b.x + b.w / 2)}, y - ${f(s.h / 2)})) - vec2(${f(b.w / 2)}, ${f(s.h / 2)}), 0.0)));`).join('');
     return HEAD + `
-uniform vec4 u_v;
+uniform vec4 u_val;
 ${s.bars.map((b, i) => 'uniform vec3 u_c' + i + ';').join('\n')}
 ${any ? FULL + HEAT : ''}void main() {
     float x = v_uv.x * ${f(s.w + 2 * s.pad)} - ${f(s.pad)}, y = ${f(s.h + s.pad)} - v_uv.y * ${f(s.h + 2 * s.pad)}, v = -1.0, wave = 0.0;
@@ -192,16 +207,16 @@ ${any ? FULL + HEAT : ''}void main() {
     if (y > 0.0 && y < ${f(s.h)}) {${s.bars.map(one).join('')}
     }
     if (v < 0.0) {${any ? `
-        if (u_full <= 0.0) { gl_FragColor = vec4(0.0); return; }
+        if (u_full <= 0.75) { gl_FragColor = vec4(0.0); return; }
         float d = ${f(s.pad)};${glow}
         float g = 1.0 - d / ${f(s.pad)};
-        gl_FragColor = vec4(u_hot, g * g * u_full * (0.62 + 0.18 * cos(u_t * 6.2832)));
+        gl_FragColor = vec4(u_hot, g * g * smoothstep(0.75, 1.0, u_full) * 0.75);
         return;` : `
         gl_FragColor = vec4(0.0); return;`}
     }
     float t = v * ${f(s.h)}, on = clamp(t - y + 0.5, 0.0, 1.0);
     float cap = (1.0 - smoothstep(1.0, 2.5, abs(y - t + 1.5))) * step(0.004, v);
-    vec3 col = mix(c * (0.62 + 0.38 * y / max(t, 1.0)), vec3(1.0), max(cap * 0.55, wave * 0.8));
+    vec3 col = mix(c * (0.62 + 0.38 * y / max(t, 1.0)), vec3(1.0), max(cap * 0.55, wave * 0.9));
     gl_FragColor = vec4(mix(vec3(0.55), col, on), mix(0.14, 1.0, on));
 }`;
 }
@@ -210,29 +225,47 @@ ${any ? FULL + HEAT : ''}void main() {
 function rows(s) {
     const heat = s.heat !== undefined;
     return HEAD + `
-uniform vec3 u_v;
+uniform vec3 u_val;
 uniform vec3 u_tail;
 uniform vec3 u_head;
 ${heat ? FULL + HEAT : ''}void main() {
     float x = v_uv.x, y = v_uv.y * ${f(s.h)}, v = -1.0;
-${s.rows.map((y, i) => `    if (y > ${f(y)} && y < ${f(y + s.bh)}) v = u_v.${'xyz'[i]};`).join('\n')}
+${s.rows.map((y, i) => `    if (y > ${f(y)} && y < ${f(y + s.bh)}) v = u_val.${'xyz'[i]};`).join('\n')}
     if (v < 0.0) { gl_FragColor = vec4(0.0); return; }
     float on = clamp((v - x) * ${f(s.w)} + 0.5, 0.0, 1.0);
     float cap = (1.0 - smoothstep(1.5, 3.0, abs((v - x) * ${f(s.w)} - 2.0))) * step(0.004, v);
     vec3 c = mix(u_tail, u_head, clamp(x / max(v, 0.001), 0.0, 1.0));${heat ? `
-    if (y > ${f(s.rows[s.heat])}) c = mix(heat(c, v), vec3(1.0), streak((x * ${f(s.w)} - abs(y - ${f(s.rows[s.heat] + s.bh / 2)}) * 1.2) / 60.0 - u_t) * u_full * 0.75);` : ''}
+    if (y > ${f(s.rows[s.heat])}) c = mix(heat(c, v), vec3(1.0), streak((x * ${f(s.w)} - abs(y - ${f(s.rows[s.heat] + s.bh / 2)}) * 1.2) / 60.0 - u_t) * u_full * 0.85);` : ''}
     c = mix(c, vec3(1.0), cap);
     gl_FragColor = vec4(mix(vec3(0.55), c, on), mix(0.16, 1.0, on));
 }`;
 }
 
-/** The G-force dot. u_v = (right, up, 0), each -1..1 of the scale; s.r pixels to the edge. */
+/** A turn signal, s.w x s.h, pointing left or right; u_lit 0..1 is the flash. A soft glow makes it catch the eye. */
+function turn(s) {
+    return HEAD + `
+uniform vec3 u_col;
+uniform float u_lit;
+void main() {
+    if (u_lit < 0.01) { gl_FragColor = vec4(0.0); return; }
+    vec2 p = vec2(${s.right ? '1.0 - v_uv.x' : 'v_uv.x'}, abs(v_uv.y - 0.5)) * vec2(${f(s.w)}, ${f(s.h)}) - vec2(${f(s.pad)}, 0.0);
+    // the head: from its tip at 0 to its base at L, H high at each side; then the shaft
+    const float L = ${f((s.w - 2 * s.pad) * 0.5)}, H = ${f(s.h / 2 - s.pad)};
+    float head = max((p.y * L - p.x * H) / length(vec2(L, H)), p.x - L);
+    float shaft = max(max(L - 1.0 - p.x, p.x - ${f(s.w - 2 * s.pad)}), p.y - H * 0.46);
+    float d = min(head, shaft);
+    float glow = 1.0 - clamp(d / ${f(s.pad)}, 0.0, 1.0);
+    gl_FragColor = vec4(u_col, u_lit * max(clamp(0.5 - d, 0.0, 1.0), glow * glow * 0.35));
+}`;
+}
+
+/** The G-force dot. u_val = (right, up, 0), each -1..1 of the scale; s.r pixels to the edge. */
 function ball(s) {
     return HEAD + `
-uniform vec3 u_v;
+uniform vec3 u_val;
 uniform vec3 u_head;
 void main() {
-    vec2 p = (v_uv - 0.5) * ${f(s.w)} - vec2(u_v.x, -u_v.y) * ${f(s.r)};
+    vec2 p = (v_uv - 0.5) * ${f(s.w)} - vec2(u_val.x, -u_val.y) * ${f(s.r)};
     float d = length(p);
     float dot_ = 1.0 - smoothstep(9.5, 11.0, d);
     float glow = 1.0 - smoothstep(6.0, 30.0, d);
@@ -271,4 +304,4 @@ void main() {
 }`;
 }
 
-module.exports = { ART, backdrop, dial, strip, lamps, bars, rows, ball, digits };
+module.exports = { ART, backdrop, dial, strip, lamps, bars, rows, ball, turn, digits };

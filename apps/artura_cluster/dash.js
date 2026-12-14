@@ -2,8 +2,8 @@
 /**
  * dash.js - puts a scene (scene.js) on the cluster and keeps it moving.
  *
- * At most 8 layers: a black backdrop, the rev counter, the shift lights, the bars, the left panel, the static
- * picture, the digits, and the Track look's power bar. What moves is sent as one small "animate" message a layer:
+ * At most 10 layers: a black backdrop, the rev counter, the shift lights, the bars, the left panel, the static
+ * picture, the digits, the Track look's power bar, and two small ones for the turn signals. What moves is sent as one small "animate" message a layer:
  * the cluster then slides from the old value to the new one by itself, at its own frame rate, over about the time
  * until the next value is due. Text is redrawn into the static picture a few hundred bytes at a time.
  *
@@ -21,11 +21,13 @@ const options = require('./options');
 const tz = require('./tz');
 
 const isNum = gauges.isNum;
-const Z = { back: 0, dial: 10, lamps: 11, bars: 12, left: 13, pow: 14, art: 20, digits: 30 };
+const Z = { back: 0, dial: 10, lamps: 11, bars: 12, left: 13, pow: 14, turnL: 15, turnR: 15, art: 20, digits: 30 };
 const SLIDE_MIN = 30, SLIDE_MAX = 160;                     // ms a value takes to its new place
 const KNOWN_MODE_LATE = 4000;                              // no drive mode from the car by then: Comfort
 const BLINK_MS = 60;                                       // past the shift point: lamps on and off, 8 times a second
-const SURGE_MS = 420;                                      // full boost: one turn of the running light
+const TURN_MS = 640, TURN_ON = 335;                        // a turn signal's flash, as BMW's cluster has it (measured on a G05 by idv7lol)
+// towards full boost: from this part of it on, the chevrons move one step in ms and are this bright
+const SURGE = [{ from: 0, ms: 0, show: 0 }, { from: 0.7, ms: 800, show: 0.4 }, { from: 0.82, ms: 420, show: 0.7 }, { from: 0.92, ms: 190, show: 1 }];
 const c01 = (c) => c.map((v) => v / 255);
 
 class Dash {
@@ -59,6 +61,8 @@ class Dash {
         c.on('error', (e) => this.log.warn('cluster-render: ' + e));
         c.connect();
         this.feed.onMode(() => this.guard('mode', () => { this.preview = null; this.refresh(); }));   // a real change ends a preview
+        this.feed.turnFns.push(() => this.guard('turn signal', () => this.indicate()));
+        this.feed.nightFns.push(() => this.guard('night', () => this.refresh()));
         this.feed.onState(() => this.guard('vehicle state', () => this.refresh()));
         this.ctx.settings.onChange((k) => this.guard('setting', () => this.setting(k)));
         this.refresh();
@@ -87,6 +91,8 @@ class Dash {
         const ok = s.type === 'bool' ? typeof v === 'boolean' : s.type === 'choice' ? s.options.some((o) => o[0] === v) : isNum(v) && s.steps.indexOf(v) >= 0;
         return ok ? v : s.default;
     }
+    /** The brightness now: the darker of the two settings once the car's light sensor says night. */
+    bright() { const b = this.get('bright'); return this.feed.night ? Math.min(b, this.get('brightNight')) : b; }
     units() { return { system: this.get('units'), power: this.get('powerUnit'), press: this.get('pressUnit') }; }
     setting(k) {
         if (k === 'rate') return this.arm();
@@ -116,21 +122,33 @@ class Dash {
     lookOf(mode) { return this.get(styles.key('look', mode)); }
     colourOf(mode) { const c = this.get(styles.key('colour', mode)); return c === 'own' ? styles.OWN[this.lookOf(mode)] || 'amber' : c; }
 
-    /** The redline now: lower while the oil is cold, as the Artura does. */
+    /**
+     * The redline now: 2000 rpm lower up to 25 °C oil, as on the Artura, then it climbs in steps of 250 and is all there once
+     * the oil is warm. Each step redraws the dial, so a temperature that wavers between two must not flip it back and forth.
+     */
     redline() {
         const r = this.get('redline'), oil = this.feed.num('oil');
-        if (!this.get('coldGuard') || !isNum(oil) || oil >= 65) return r;
-        return r - (oil < 25 ? 2000 : oil < 45 ? 1500 : 750);
+        if (!this.get('coldGuard') || !isNum(oil)) return r;
+        const warm = gauges.LIST.oil.cold, want = 2000 * Math.max(0, Math.min(1, (warm - oil) / (warm - 25)));
+        if (!want || Math.abs(want - (this.lower || 0)) >= 150) this.lower = Math.round(want / 250) * 250;
+        return r - this.lower;
     }
-    scaleMax() { return Math.ceil((this.get('redline') + 400) / 1000) * 1000; }
+    /** Where the engine cuts the fuel, whatever the oil's temperature; null: not shown. */
+    cutoff() { const p = this.get('cutPast'); return p < 0 ? null : this.get('redline') + p; }
+    scaleMax() { return Math.ceil(Math.max(this.get('redline') + 400, (this.cutoff() || 0) + 200) / 1000) * 1000; }
+    /** Where yellow, red and the stripes start, for a redline: 0..1 of the rev counter. 2: never. */
+    zones(red) {
+        const max = this.scaleMax(), cut = this.cutoff();
+        return { yellow: Math.max(0, red - this.get('yellowBefore')) / max, red: red / max, cut: cut === null ? 2 : cut / max };
+    }
 
     refresh() {
         const mode = this.mode(), look = this.lookOf(mode), f = this.feed;
         if (f.drop() || look === 'off') { if (this.shown || Object.keys(this.live).length) this.clear(); this.shown = null; this.want = look; this.status(); return; }
         if (f.hold()) { this.status(); return; }
         if (!f.mode && this.get('follow') === 'auto' && !this.preview && Date.now() - this.t0 < KNOWN_MODE_LATE && !f.demo()) { this.status(); return; }
-        const red = this.redline(), s = this.shown;
-        if (s && s.mode === mode && s.look === look && s.red === red) return;
+        const red = this.redline(), s = this.shown, bright = this.bright();
+        if (s && s.mode === mode && s.look === look && s.red === red && s.bright === bright) return;
         this.build(mode, look, red);
     }
 
@@ -165,14 +183,14 @@ class Dash {
     }
 
     build(mode, look, red) {
-        const t0 = Date.now(), c = this.client, colour = this.colourOf(mode), sc = styles.scheme(look, colour, this.get('bright'));
+        const t0 = Date.now(), c = this.client, colour = this.colourOf(mode), bright = this.bright(), sc = styles.scheme(look, colour, bright);
         this.art.clear(0, 0, scene.W, scene.H);
-        const s = scene.build(this.art, {
-            look, mode, feed: this.feed, get: (k) => this.get(k), units: this.units(), scheme: sc, redline: red, max: this.scaleMax(),
+        const zones = this.zones(red), s = scene.build(this.art, {
+            look, mode, feed: this.feed, get: (k) => this.get(k), units: this.units(), scheme: sc, zones, max: this.scaleMax(),
             panel: this.get(styles.key('panel', mode)), clock: () => this.clock(),
         });
         this.kept = {};
-        const W = scene.W, H = scene.H, ring = { u_tail: c01(sc.tail), u_head: c01(sc.head), u_hot: c01(sc.hot), u_red: [red / this.scaleMax()], u_flash: [0] };
+        const W = scene.W, H = scene.H, ring = { u_tail: c01(sc.tail), u_head: c01(sc.head), u_warn: c01(sc.warn), u_hot: c01(sc.hot), u_yel: [zones.yellow], u_red: [zones.red], u_cut: [zones.cut], u_flash: [0] };
         this.layer('back', { x: 0, y: 0, w: W, h: H }, shaders.backdrop(W, H, s.hole));
         // the digits' sheets, the picture and its colours
         const sf = scene.sheet(s.digits.speedFont), gf = scene.sheet(s.digits.gearFont);
@@ -180,9 +198,9 @@ class Dash {
         const ga = this.assets[s.digits.gearFont] || this.asset(s.digits.gearFont, gf.w, gf.tall, 'r8', gf.px);
         s.cells.forEach((k) => { k.last = k.key(); k.at = t0; k.draw(this.art); });
         const aa = this.asset('art', W, H, 'r8', this.art.px);
-        const pal = Buffer.alloc(32, 255);
-        ['line', 'alt', 'text', 'accent', 'hot', 'gear', 'warn', 'cold'].forEach((n, i) => sc[n].forEach((v, k) => { pal[i * 4 + k] = v; }));
-        const pa = this.asset('pal', 8, 1, 'rgba8', pal);
+        const pal = Buffer.alloc(64, 255);
+        ['line', 'alt', 'text', 'accent', 'hot', 'gear', 'warn', 'cold', 'go'].forEach((n, i) => sc[n].forEach((v, k) => { pal[i * 4 + k] = v; }));
+        const pa = this.asset('pal', 16, 1, 'rgba8', pal);
 
         const main = s.dial || s.strip;
         this.layer('dial', main, main.fs, ring);
@@ -193,6 +211,7 @@ class Dash {
         if (s.pow) this.layer('pow', s.pow, s.pow.fs, { u_tail: ring.u_tail, u_head: ring.u_head });
         if (s.bars) this.live.bars.surge = s.bars.heat;
         if (s.left) this.live.left.surge = !!s.left.heat;
+        ['turnL', 'turnR'].forEach((n) => { if (s[n]) this.layer(n, s[n], s[n].fs, { u_col: c01(styles.TURN), u_lit: [0] }); });
         const before = this.live.art, art = this.layer('art', { x: 0, y: 0, w: W, h: H }, shaders.ART);
         if (art !== before) { c.bind(art.ref, 'u_art', aa); c.bind(art.ref, 'u_pal', pa); }
         const was = this.live.digits, dg = this.layer('digits', s.digits, s.digits.fs, { u_sc: c01(sc.speed), u_gc: c01(sc.gear) });
@@ -200,9 +219,12 @@ class Dash {
         Object.keys(this.live).forEach((n) => { if (!this.kept[n]) { c.drop(this.live[n].ref); delete this.live[n]; } });
 
         const first = !this.swept && !this.shown;
-        this.shown = { mode, look, colour, scheme: sc, sc: s, red, text: '' };
-        this.feed.need(gauges.needs([].concat(s.bars ? s.bars.ids : [], ['read1', 'read2'].map((k) => this.get(k)), s.left && s.left.ids ? ['boost'] : [],
-            this.get(styles.key('panel', mode)) === 'list' ? styles.SLOTS.slice(6).map((k) => this.get(k)) : [])).concat(this.get('show48') ? ['b48', 'b48a'] : []));
+        this.shown = { mode, look, colour, scheme: sc, sc: s, red, bright, text: '' };
+        this.indicate();
+        const panel = this.get(styles.key('panel', mode)), ids = [].concat(s.bars ? s.bars.ids : [], ['read1', 'read2'].map((k) => this.get(k)), s.left && s.left.ids ? ['boost'] : [],
+            panel === 'list' ? styles.SLOTS.slice(6).map((k) => this.get(k)) : []);
+        const peaks = panel === 'perf' || panel === 'gforce' || ids.some((id) => /^peak/.test(id));     // the BC button is only read while it has something to clear
+        this.feed.need(gauges.needs(ids).concat(this.get('show48') ? ['b48', 'b48a'] : [], peaks && this.get('bcReset') ? ['bc'] : []));
         this.log.info('showing ' + mode + ': ' + look + ', ' + colour + ', ' + Object.keys(this.live).length + ' layers, drawn in ' + (Date.now() - t0) + ' ms');
         if (first && this.get('sweep')) this.sweep();
         this.tick();
@@ -215,7 +237,7 @@ class Dash {
         const v = this.feed.num('speed');
         if (isNum(v) && v > 3) return;
         this.sweeping = Date.now() + 1500;
-        const anim = this.client.animate(this.live.dial.ref, { property: 'uniform', name: 'u_v', keys: [[0, 0, 0, 0], [650, 1, 1, 0], [800, 1, 1, 0], [1450, 0, 0, 0]] });
+        const anim = this.client.animate(this.live.dial.ref, { property: 'uniform', name: 'u_val', keys: [[0, 0, 0, 0], [650, 1, 1, 0], [800, 1, 1, 0], [1450, 0, 0, 0]] });
         this.live.dial.slide = { from: [0, 0, 0], to: [0, 0, 0], at: this.sweeping - SLIDE_MAX, ms: 0, anim };      // then it glides from zero to the revs
     }
 
@@ -226,7 +248,7 @@ class Dash {
         this.timer = setInterval(() => this.guard('tick', () => this.tick()), this.step);
     }
     /**
-     * Slides uniform u_v of a layer to vals: the cluster plays the ramp by itself from where it is now, over the
+     * Slides uniform u_val of a layer to vals: the cluster plays the ramp by itself from where it is now, over the
      * time since the last value, so it arrives as the next one is due. Values closer than eps to the last are not sent.
      */
     slide(name, vals, eps) {
@@ -235,7 +257,7 @@ class Dash {
         const p = x.slide, r = (v) => Math.round(v * 1e4) / 1e4;
         vals = vals.map(r);
         if (p && vals.every((v, i) => Math.abs(v - p.to[i]) < eps)) return;
-        if (this.noRamp >= 3) { x.slide = { from: vals, to: vals, at: now, ms: 0, anim: 0 }; this.client.uniform(x.ref, 'u_v', vals); return; }
+        if (this.noRamp >= 3) { x.slide = { from: vals, to: vals, at: now, ms: 0, anim: 0 }; this.client.uniform(x.ref, 'u_val', vals); return; }
         let from = vals, ms = 0;
         if (p) {
             const t = p.ms ? Math.min(1, (now - p.at) / p.ms) : 1;
@@ -243,30 +265,52 @@ class Dash {
             ms = Math.max(SLIDE_MIN, Math.min(SLIDE_MAX, now - p.at));
         }
         const keys = ms ? [[0].concat(from.map(r)), [ms].concat(vals)] : [[0].concat(vals)];
-        const anim = this.client.animate(x.ref, { property: 'uniform', name: 'u_v', anim: p ? p.anim : 0, keys });
+        const anim = this.client.animate(x.ref, { property: 'uniform', name: 'u_val', anim: p ? p.anim : 0, keys });
         x.slide = { from, to: vals, at: now, ms, anim };
     }
     /** This cluster-render plays no animations: from now on every value is set directly, a step at a time. */
     steps() {
         this.log.warn('cluster-render plays no animations here: the needles move in steps');
-        Object.keys(this.live).forEach((n) => { const x = this.live[n]; if (x.slide) { this.client.stop(x.ref, x.slide.anim); x.slide = null; } ['turn', 'fade'].forEach((k) => { if (x[k]) this.client.stop(x.ref, x[k]); x[k] = 0; }); x.full = false; });
+        Object.keys(this.live).forEach((n) => { const x = this.live[n]; if (x.slide) { this.client.stop(x.ref, x.slide.anim); x.slide = null; } ['turn', 'fade', 'blink'].forEach((k) => { if (x[k]) this.client.stop(x.ref, x[k]); x[k] = 0; }); x.full = 0; });
     }
     /**
-     * Full boost: light runs through the boost bar (and the Performance panel's) and it glows, from 92 % of the most this engine
-     * makes until it is back under 80 %. Two small messages a layer at each end; the cluster plays the rest by itself.
+     * Towards full boost, chevrons run through the boost bar (and the Performance panel's): slow and faint from 70 % of the
+     * most this engine makes, faster from 82 %, fast and bright with a glow from 92 % (SURGE). Two small messages a layer at
+     * each step; the cluster plays the rest by itself. A new speed goes on from where the chevrons are.
      */
     surge(now) {
-        const f = this.feed, b = f.num('boost'), v = f.num('speed'), part = isNum(b) ? b / f.boostTop() : 0;
-        const on = this.get('boostFx') && this.noRamp < 3 && b > 0.3 && v > 5 && part >= (this.boosting ? 0.8 : 0.92);
-        this.boosting = on;
+        const f = this.feed, b = f.num('boost'), v = f.num('speed'), part = isNum(b) ? b / f.boostTop() : 0, was = this.boosting || 0;
+        let to = 0;
+        if (this.get('boostFx') && this.noRamp < 3 && b > 0.3 && v > 5) SURGE.forEach((s, i) => { if (i && part >= s.from - (was >= i ? 0.06 : 0)) to = i; });
+        this.boosting = to;
         Object.keys(this.live).forEach((n) => {
             const x = this.live[n], c = this.client;
-            if (!x.surge || (!on && !x.turn)) return;
-            if (on !== !!x.full) {
-                x.full = on; x.since = now;
-                if (on && !x.turn) x.turn = c.animate(x.ref, { property: 'uniform', name: 'u_t', loop: true, keys: [[0, 0], [SURGE_MS, 1]] });
-                x.fade = c.animate(x.ref, { property: 'uniform', name: 'u_full', anim: x.fade || 0, keys: on ? [[0, 0], [160, 1]] : [[0, 1], [320, 0]] });
-            } else if (!on && now - x.since > 600) { c.stop(x.ref, x.turn); x.turn = 0; }
+            if (!x.surge || (!to && !x.turn)) return;
+            if (to !== (x.full || 0)) {
+                const s = SURGE[to], at = x.turn ? Math.round((x.phase + (now - x.turnAt) / x.turnMs) % 1 * 1e3) / 1e3 : 0;
+                if (to) {
+                    x.turn = c.animate(x.ref, { property: 'uniform', name: 'u_t', anim: x.turn || 0, loop: true, keys: [[0, at], [s.ms, at + 1]] });
+                    x.phase = at; x.turnAt = now; x.turnMs = s.ms;
+                }
+                x.fade = c.animate(x.ref, { property: 'uniform', name: 'u_full', anim: x.fade || 0, keys: [[0, SURGE[x.full || 0].show], [to ? 160 : 320, s.show]] });
+                x.full = to; x.since = now;
+            } else if (!to && now - x.since > 600) { c.stop(x.ref, x.turn); x.turn = 0; }
+        });
+    }
+    /**
+     * The turn signals: one message starts them and one stops them, the cluster plays the flashes by itself. It draws BMW's
+     * own above ours, so neither hides the other. Hazards flash both.
+     */
+    indicate(now) {
+        const side = this.feed.turn(), t = now || Date.now();
+        if (side !== this.side) { this.side = side; this.sideAt = t; }
+        [['turnL', 'left'], ['turnR', 'right']].forEach((p) => {
+            const x = this.live[p[0]], on = side === p[1] || side === 'both';
+            if (!x) return;
+            if (this.noRamp >= 3) { this.set(x, 'u_lit', [on && (t - this.sideAt) % TURN_MS < TURN_ON ? 1 : 0]); return; }
+            if (on === !!x.blink) return;
+            if (on) x.blink = this.client.animate(x.ref, { property: 'uniform', name: 'u_lit', loop: true, keys: [[0, 1], [TURN_ON, 1], [TURN_ON + 20, 0], [TURN_MS - 10, 0], [TURN_MS, 1]] });
+            else { this.client.stop(x.ref, x.blink); x.blink = 0; }          // back to the 0 it was made with
         });
     }
     tick() {
@@ -299,6 +343,7 @@ class Dash {
                 r.forEach((g, i) => this.set(this.live.bars, 'u_c' + i, c01((gauges.LIST[sc.bars.ids[i]].rise ? null : { hot: s.scheme.hot, warn: s.scheme.warn, cold: s.scheme.cold }[g.state]) || s.scheme.bar)));
             }
             this.surge(now);
+            this.indicate(now);
             if (sc.left && sc.left.ids) this.slide('left', sc.left.ids.map((id) => gauges.read(id, f, (k) => this.get(k), this.units()).frac), 0.004);
         }
         if (sc.left && sc.left.ball && this.n % 2 === 0) {
@@ -342,6 +387,7 @@ class Dash {
         if (this.preview && Date.now() >= this.preview.until) { this.preview = null; this.shown = this.shown && this.mode() === this.shown.mode ? this.shown : null; }
         const L = this.feed.learnt, kept = this.ctx.settings.get('_boost') || {};
         if (L.bar && (L.full !== kept.full || !(Math.abs(L.bar - kept.bar) < 0.02))) this.ctx.settings.set('_boost', { bar: L.bar, full: L.full });
+        this.feed.peaks(this.feed.car.data(), Date.now());
         this.refresh();
     }
     /** The cluster service went away. Twice in a minute: send less often until the next start. */

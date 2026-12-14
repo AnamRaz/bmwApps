@@ -24,6 +24,10 @@
 <div id="cluster"><canvas id="gl" width="1920" height="720"></canvas><canvas id="over" width="1920" height="720"></canvas></div>
 <div id="controls">
   <span id="modes" role="group" aria-label="Drive mode"></span>
+  <button id="bc">Tap BC on the stalk</button>
+  <button id="cruise">Cruise: off</button>
+  <button id="turn">Turn signal: off</button>
+  <button id="night">Day</button>
   <button id="manual" aria-pressed="false">Set values by hand</button>
   <span id="sliders" hidden></span>
   <label><input type="checkbox" id="car" checked> What the car hides</label>
@@ -109,8 +113,9 @@ function car() {
   c.fillStyle = '#3a3f46'; c.beginPath(); c.moveTo(0, 0); HOOD.forEach((p) => c.lineTo(p[0], p[1])); c.lineTo(1920, 0); c.fill();
   c.strokeStyle = '#c33'; c.strokeRect(587, 663, 39, 37); c.fillStyle = '#ddd'; c.font = '600 40px "Segoe UI"'; c.textAlign = 'center'; c.fillText('D', 1420, 704);
 }
+let boot = 0;
 const on = {
-  all: (m) => { skew = m.now - Date.now(); things = new Map(); m.list.forEach(add); $('info').textContent = m.status; },
+  all: (m) => { if (boot && boot !== m.boot) return location.reload(); boot = m.boot; skew = m.now - Date.now(); things = new Map(); m.list.forEach(add); $('info').textContent = m.status; },
   reset: () => { things = new Map(); }, layer: (m) => add(m.l), drop: (m) => things.delete(m.ref),
   bind: (m) => { const l = things.get(m.ref); if (l) l.binds[m.sampler] = m.asset; }, uniform: (m) => { const l = things.get(m.ref); if (l) l.uniforms[m.name] = m.u; },
   animate: (m) => { const l = things.get(m.ref); if (l) l.anims[m.anim] = m.a; }, stop: (m) => { const l = things.get(m.ref); if (l) delete l.anims[m.anim]; }, px: (m) => { const l = things.get(m.ref); if (l) pull(l); },
@@ -131,6 +136,13 @@ for (const k in values) {
   Object.assign(i, { type: 'range', min: k[0] === 'g' && k[1] === 'L' ? -1.2 : 0, max: limit[k], step: limit[k] > 50 ? 1 : k === 'gear' ? 1 : 0.05 }); i.value = values[k]; o.textContent = values[k];
   i.oninput = () => { values[k] = Number(i.value); o.textContent = i.value; push(); }; l.append(k, i, o); $('sliders').append(l);
 }
+const CRUISE = [['off', 'OFF'], ['holding', 'ACTIVE_GREEN'], ['standing by', 'INACTIVE_GREY']]; let cr = 0;
+$('cruise').onclick = () => { cr = (cr + 1) % 3; $('cruise').textContent = 'Cruise: ' + CRUISE[cr][0]; values.cruise = CRUISE[cr][1]; if (cr === 1) values.cruiseSet = Math.round(values.speed / 1.609344); if (hand) push(); else $('manual').click(); };
+const TURN = ['off', 'left', 'right', 'both']; let tn = 0;
+const byHand = () => { if (hand) push(); else $('manual').click(); };
+$('turn').onclick = () => { tn = (tn + 1) % 4; values.turn = TURN[tn]; $('turn').textContent = 'Turn signal: ' + TURN[tn]; byHand(); };
+$('night').onclick = () => { values.night = !values.night; $('night').textContent = values.night ? 'Night' : 'Day'; byHand(); };
+$('bc').onclick = () => post('/bc', {});
 $('manual').onclick = () => { hand = !hand; $('manual').setAttribute('aria-pressed', hand); $('sliders').hidden = !hand; push(); };
 $('screen').onclick = (e) => { const r = e.target.getBoundingClientRect(); post('/tap', { x: (e.clientX - r.left) / r.width * 1600, y: (e.clientY - r.top) / r.height * 520 }); };
 $('car').checked = !q.has('nocar'); $('car').onchange = car; car(); draw();

@@ -47,6 +47,11 @@ const ICONS = {
     tyre(p) { p.arc(16, 13, 10.5, -125, 125).line(7.5, 19.5, 5, 26).line(24.5, 19.5, 27, 26).line(5, 27, 27, 27).line(16, 8, 16, 17).dot(16, 21, 1.5); },
     battery(p) { p.box(3, 9, 26, 18, 2).line(8, 6.5, 12, 6.5, 1.5).line(20, 6.5, 24, 6.5, 1.5).line(7, 18, 13, 18).line(19, 18, 25, 18).line(22, 15, 22, 21); },
     pin(p) { p.arc(16, 12, 8, -130, 130).line(9.8, 17, 16, 28).line(22.2, 17, 16, 28).dot(16, 12, 2.6); },
+    cruise(p) {
+        p.arc(17, 19, 11, -118, 118).line(17, 19, 22, 12.5, 1.2).dot(17, 19, 2.4);
+        [-90, -45, 45, 90].forEach((a) => { const s = Math.sin(a * 0.01745), c = Math.cos(a * 0.01745); p.line(17 + 8 * s, 19 - 8 * c, 17 + 10.5 * s, 19 - 10.5 * c, 0.8); });
+        p.line(1, 3, 6, 8, 1.2).fill([[10, 12], [3.4, 9.6], [7.6, 5.4]]);
+    },
     flag(p) { p.line(8, 4, 8, 29, 1.3).fill([[9, 4], [27, 9.5], [9, 16]]); },
 };
 function draw(art, name, cx, cy, size, pal, k) { if (ICONS[name]) ICONS[name](pen(art, cx, cy, size, pal, k === undefined ? 1 : k)); }

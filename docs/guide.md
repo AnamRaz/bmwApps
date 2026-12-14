@@ -19,8 +19,37 @@ The settings page opens from the apps menu on the centre screen. Changes show on
 | Bottom left | The outside temperature. Blue below 3 °C (37 °F): it may freeze. |
 | Bottom right | The time. |
 
-**Colours mean something.** Blue is still warming up, yellow is close to a limit, red is past it: see [Warnings](#warnings). The redline sits
-lower while the oil is cold, as on the Artura, and moves up as it warms.
+**Colours mean something.** Blue is still warming up, yellow is close to a limit, red is past it: see [Warnings](#warnings).
+
+### Rev counter
+
+![Oil at 140 °F: yellow from 5250, red from 6250, striped from 7200 rpm](images/cold.png)
+
+| Zone | Starts at | Moves with the engine's temperature |
+| --- | --- | --- |
+| Yellow | 1000 rpm before the redline | Yes, with the redline |
+| Red | The redline, 7000 rpm | Yes: 2000 rpm lower up to 25 °C (77 °F) of oil, then up in steps of 250 to the full redline at 77 °C (171 °F) |
+| Striped red | The fuel cutoff, 7200 rpm | No |
+
+All three are yours to change under [Engine](#engine).
+
+### Oil and water in the middle
+
+The small marks beside the oil and water bars are the middle of the bar, and the middle is the normal temperature: 220 to 235 °F
+(104 to 113 °C) for the oil and 221 to 235 °F (105 to 113 °C) for the water, as reported for a warm B58. Level with the marks is as it should be. Other
+engine, other numbers: change them under [Warnings](#warnings).
+
+### Turn signals
+
+![Night: the dash is dimmed, the left turn signal next to the rev counter is at full colour](images/turn-signal.png)
+
+Green arrows left and right of the middle blink with your turn signals, both with the hazard lights. They keep their full colour when the
+rest of the dash dims. The car still dims the screen itself at night, and no app can go over that. Switch them off under **Settings, Turn signals next to the
+rev counter**.
+
+**BMW's own arrows stay where they are**, at the top of the middle. The cluster draws them over every app, as
+[another theme's author found](https://github.com/bimmer-lab/apps/pull/27), so this dash shouldn't cover them, and it can't move them either. In the Track look,
+and with shift lights over the round dials, they light up on top of the shift lights. Neither kind of arrow has been checked with this app in a car.
 
 ### D, S and M
 
@@ -29,12 +58,23 @@ lower while the oil is cold, as on the Artura, and moves up as it warms.
 What the car itself reports: **D** for normal drive, **S** with the shifter pushed over, **M** when you shift by hand. Standing still with no gear
 in, the letter takes the gear's place, like P, R and N.
 
+### Cruise control
+
+![Green cruise control icon with the set speed, 65 mph, under the gear](images/cruise.png)
+
+A small icon and the set speed, at the bottom of the middle in every look. **Green**: it holds the speed. **Grey**: it stands by, the set speed
+is kept. Nothing: it is off. Switch it off under **Settings, Cruise control under the speed**.
+
+This is the state and the speed the car tells its own cluster to draw. The car doesn't say whether that speed is in mph or km/h: the app takes
+yours, and corrects itself once cruise control has held a speed for some seconds.
+
 ### Boost
 
-![Full boost: arrows run up the red bar](images/full-boost.png)
+![Full boost: chevrons run up the glowing red bar](images/full-boost.png)
 
-The boost bar goes from neutral over yellow to red as the pressure rises. From 92 % of full boost, arrows of light run up the bar and it glows, until
-boost falls under 80 %. Nothing else moves. The boost row of the Performance panel does the same.
+The boost bar goes from neutral over yellow to red as the pressure rises. On the way to full
+boost, chevrons run up the bar: slow and faint from 70 %, faster from 82 %, and fast and bright from 92 %, where the bar glows too. Nothing
+else moves. The boost row of the Performance panel does the same.
 
 **Full boost** is learnt from your engine. The scale starts at 1.2 bar (17 psi) and grows with the most boost your engine has held. Once the
 engine has been near full load it also shrinks to fit, so do one full-throttle run, warm and where it is allowed. Stock engines differ a lot:
@@ -91,7 +131,7 @@ One tap sets every look, colour, panel and gauge. Units and the engine's data st
 
 For each of the five modes: the **look** (Electric, Comfort, Sport, Track or BMW's own), the **colours** and the **left panel**. Tap a dial to
 see it on the cluster for 15 seconds. **Change with the drive mode** can also fix one look for all modes. **Reset trip and peaks** starts the trip and
-the peak values again.
+the peak values again; for the peaks alone, see [Peaks](#peaks).
 
 Left panels: **Trip**, **Performance** (power, torque, boost with peaks), **Tyres** (pressure and temperature of each), **G-force** (a live dot
 and the peaks), **My list** (five values of your choice) or **Empty**.
@@ -118,12 +158,34 @@ own signal where there is one.
 
 The rest are signals the car sends by itself.
 
+### Peaks
+
+![The Peaks values with their hold time and the BC button](images/page-peaks.png)
+
+Below the Peaks values. These settings also count for the Performance and G-force panels.
+
+**Peaks are kept for** 5 or 30 seconds, 1, 5, 10 or 30 minutes, or until you reset them (default). With a time, you see the highest value
+of that last while: when an old peak runs out, the next highest one takes its place.
+
+**BC button on the stalk clears the peaks.** Tap the button at the end of the turn signal stalk and the peaks start again from the values
+now. The trip stays. BMW's own function of the button keeps working too. Press it for about a third of a second: the button is read several times
+a second, so a very short tap can be missed.
+
+The car doesn't send this button as a signal, so the app reads it from the body controller or the cluster, as
+[BMW's diagnostic files](https://emdzej.github.io/ediabasx-docs-sgbd/sgbd/BDC_G05/) describe it. It is read only while a peak is on the cluster
+or this page is open. **Not yet confirmed on a car**: the line under the switch says whether yours reports it.
+
+The peaks also start again when the app restarts. They are not saved.
+
 ## Colours
 
 ![The Colours page](images/page-colours.png)
 
 Twelve schemes, separately for each drive mode. **Match the look** uses each look's own. **M Tricolour**, **M Competition** and **M Performance** are
-the BMW M ones. **Use these colours in every mode** copies the choice; **Brightness** dims everything.
+the BMW M ones. **Use these colours in every mode** copies the choice.
+
+**Brightness** dims everything. **Brightness in the dark** (70 %) takes over when the car switches to night, on top of the car's own dimming;
+100 % leaves it all to the car. The turn signals stay at full colour.
 
 ## Engine
 
@@ -132,14 +194,16 @@ the BMW M ones. **Use these colours in every mode** copies the choice; **Brightn
 | Setting | What it does |
 | --- | --- |
 | Redline | Where the red zone starts; it also sets the end of the rev counter. |
+| Yellow zone | Where yellow starts, before the redline. See [Rev counter](#rev-counter). |
+| Fuel cutoff, striped red from | Where the stripes start. It moves along when you change the redline. |
 | Shift point | How far before the redline the lights flash. |
 | Shift lights | Left to right, outside in (GT), or off. |
 | Shift lights over the round dials too | Adds the row to the Eco, Comfort and Sport looks. |
-| Lower redline while the oil is cold | By 2000, 1500 or 750 rpm, below 25, 45 and 65 °C. |
+| Lower redline while the oil is cold | By up to 2000 rpm, until the oil has 77 °C (171 °F). See [Rev counter](#rev-counter). |
 | Power arc under the dial | The bar for how much power you are using. |
 | Most power, Most torque | The full scale of their gauges. |
 | Full boost | The end of the boost scale: learnt from your engine, or a number of your own. See [Boost](#boost). |
-| Full boost animation | The running light in the boost bar. |
+| Full boost animation | The chevrons in the boost bar. |
 | Fuel tank | For the fuel percentage. |
 | Fuel and range, bottom left | See [above](#fuel-and-range). |
 
@@ -162,6 +226,9 @@ the BMW M ones. **Use these colours in every mode** copies the choice; **Brightn
 | Fuel, range | | 20 %, 100 km (62 mi) | 12 %, 60 km (37 mi) | |
 | 12 V, 48 V | | 12.2 V, 25 % | 11.8 V, 15 % | |
 
+**Normal from, normal to** set the middle of the oil and water bars, see [above](#oil-and-water-in-the-middle). Nothing turns yellow inside the
+normal range, even if you put the red limit close to it.
+
 The car reports temperatures but no limits for them, and none of BMW's own were found, so check them against your engine. Yellow moves
 along when you change a red limit. These colours don't replace BMW's warnings.
 
@@ -176,6 +243,8 @@ along when you change a red limit. These colours don't replace BMW's warnings.
 | Big number in the middle | Speed, gear, or as the look has it. |
 | Updates a second | 30 is the default. Choose fewer if the cluster ever flickers or drops out. |
 | Needle sweep at the start | The needle runs to the end and back once when the car starts. |
+| Turn signals next to the rev counter | See [Turn signals](#turn-signals). |
+| Cruise control under the speed | See [Cruise control](#cruise-control). |
 | 48 V battery | For mild hybrids. |
 | Swap left and right in G-force | If the dot moves the wrong way. |
 | Leave room for the driver camera | Keeps the top middle free. |

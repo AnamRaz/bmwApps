@@ -2,9 +2,9 @@
 /**
  * art.js - everything on the cluster that does not move, as one 8-bit picture.
  *
- * One byte a pixel: the top 3 bits pick a colour from an 8-colour palette, the low 5 bits are how much of it
+ * One byte a pixel: the top 4 bits pick a colour from a 16-colour palette, the low 4 bits are how much of it
  * covers the pixel. The cluster turns that into colour with two texture reads (shaders.js ART), so a whole
- * 1920x720 frame costs 1.4 MB instead of 5.5, a new colour theme is 32 bytes, and a number that changes is a
+ * 1920x720 frame costs 1.4 MB instead of 5.5, a new colour theme is 64 bytes, and a number that changes is a
  * few hundred bytes.
  *
  * Plain Node 8 (the car runs 8.16.2).
@@ -13,7 +13,7 @@ const zlib = require('zlib');
 const FONTS = require('./fontdata');
 
 /** Palette places (styles.js fills them); DIM is the text colour at part strength, not a place of its own. */
-const PAL = { LINE: 0, ALT: 1, TEXT: 2, ACCENT: 3, HOT: 4, GEAR: 5, WARN: 6, COLD: 7, DIM: 8 };
+const PAL = { LINE: 0, ALT: 1, TEXT: 2, ACCENT: 3, HOT: 4, GEAR: 5, WARN: 6, COLD: 7, GO: 8, DIM: 16 };
 const CUT = 'cut';                                     // not a colour: takes what is there away
 const DIM = 0.64;
 const RAD = Math.PI / 180;
@@ -54,10 +54,10 @@ class Art {
     _put(x, y, pal, a) {
         const c = this.clip;
         if (x < c[0] || y < c[1] || x >= c[2] || y >= c[3]) return;
-        if (pal === CUT) { const j = y * this.w + x, p = this.px[j]; this.px[j] = p & 224 | Math.min(p & 31, Math.round((1 - a) * 31)); return; }
+        if (pal === CUT) { const j = y * this.w + x, p = this.px[j]; this.px[j] = p & 240 | Math.min(p & 15, Math.round((1 - a) * 15)); return; }
         if (pal === PAL.DIM) { pal = PAL.TEXT; a *= DIM; }
-        const i = y * this.w + x, v = Math.round(a * 31);
-        if (v > (this.px[i] & 31)) this.px[i] = pal << 5 | v;
+        const i = y * this.w + x, v = Math.round(a * 15);
+        if (v > (this.px[i] & 15)) this.px[i] = pal << 4 | v;
     }
     /** Fills where dist(px, py) (a signed distance in pixels) is inside; k: strength 0..1, a number or a function of (x, y). */
     fill(x0, y0, x1, y1, pal, k, dist) {
