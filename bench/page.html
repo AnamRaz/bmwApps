@@ -76,7 +76,8 @@ async function pull(l) {
 }
 /** An animation's value now: straight lines between its keys, then the last. */
 function at(a) {
-  const t = Math.max(0, Date.now() + skew - a.at), k = a.keys; let i = 1;
+  const k = a.keys, end = k[k.length - 1][0]; let t = Math.max(0, Date.now() + skew - a.at), i = 1;
+  if (a.loop && end) t %= end;
   if (t >= k[k.length - 1][0]) return k[k.length - 1].slice(1);
   while (k[i][0] < t) i++;
   const f = Math.max(0, (t - k[i - 1][0]) / (k[i][0] - k[i - 1][0] || 1));
@@ -112,7 +113,7 @@ const on = {
   all: (m) => { skew = m.now - Date.now(); things = new Map(); m.list.forEach(add); $('info').textContent = m.status; },
   reset: () => { things = new Map(); }, layer: (m) => add(m.l), drop: (m) => things.delete(m.ref),
   bind: (m) => { const l = things.get(m.ref); if (l) l.binds[m.sampler] = m.asset; }, uniform: (m) => { const l = things.get(m.ref); if (l) l.uniforms[m.name] = m.u; },
-  animate: (m) => { const l = things.get(m.ref); if (l) l.anims[m.anim] = m.a; }, px: (m) => { const l = things.get(m.ref); if (l) pull(l); },
+  animate: (m) => { const l = things.get(m.ref); if (l) l.anims[m.anim] = m.a; }, stop: (m) => { const l = things.get(m.ref); if (l) delete l.anims[m.anim]; }, px: (m) => { const l = things.get(m.ref); if (l) pull(l); },
   rect: (m) => { const l = things.get(m.ref); if (!l) return; const b = Uint8Array.from(atob(m.d), (c) => c.charCodeAt(0)); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, l.tex); gl.texSubImage2D(gl.TEXTURE_2D, 0, ...m.r, l.fmt, gl.UNSIGNED_BYTE, b); },
   screen: (m) => { if (!q.has('clean')) $('screen').src = '/screen.png?' + m.n; }, status: (m) => { $('info').dataset.s = m.s; }, log: (m) => log(m.level, m.text),
   stats: (m) => { $('info').textContent = ($('info').dataset.s || '') + '  ·  ' + m.stats.perSecond + ' messages a second, ' + (m.stats.bytesPerSecond / 1024).toFixed(1) + ' KB, ' + frames + ' frames a second'; frames = 0; },

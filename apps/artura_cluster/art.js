@@ -13,7 +13,8 @@ const zlib = require('zlib');
 const FONTS = require('./fontdata');
 
 /** Palette places (styles.js fills them); DIM is the text colour at part strength, not a place of its own. */
-const PAL = { LINE: 0, ALT: 1, TEXT: 2, ACCENT: 3, HOT: 4, GEAR: 5, NUM: 6, COLD: 7, DIM: 8 };
+const PAL = { LINE: 0, ALT: 1, TEXT: 2, ACCENT: 3, HOT: 4, GEAR: 5, WARN: 6, COLD: 7, DIM: 8 };
+const CUT = 'cut';                                     // not a colour: takes what is there away
 const DIM = 0.64;
 const RAD = Math.PI / 180;
 
@@ -53,6 +54,7 @@ class Art {
     _put(x, y, pal, a) {
         const c = this.clip;
         if (x < c[0] || y < c[1] || x >= c[2] || y >= c[3]) return;
+        if (pal === CUT) { const j = y * this.w + x, p = this.px[j]; this.px[j] = p & 224 | Math.min(p & 31, Math.round((1 - a) * 31)); return; }
         if (pal === PAL.DIM) { pal = PAL.TEXT; a *= DIM; }
         const i = y * this.w + x, v = Math.round(a * 31);
         if (v > (this.px[i] & 31)) this.px[i] = pal << 5 | v;
@@ -149,4 +151,4 @@ class Art {
     }
 }
 
-module.exports = { Art, PAL, font, textWidth };
+module.exports = { Art, PAL, CUT, font, textWidth };

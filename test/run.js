@@ -42,6 +42,7 @@ class FakeCluster extends EventEmitter {
     }
     asset(o) {
         const ref = ++this.n; this.things[ref] = { kind: 'asset', o }; this.op('asset');
+        if (!(o.w >= 1 && o.w <= 2048 && o.h >= 1 && o.h <= 2048)) this.errors.push('asset of ' + o.w + ' x ' + o.h);
         const bytes = this.list('asset').reduce((s, a) => s + a.o.w * a.o.h * (a.o.format === 'r8' ? 1 : 4) * 2, 0);
         if (bytes > 16 * 1048576) this.errors.push('pixel memory over 16 MiB');
         if (this.list('asset').length > 16) this.errors.push('more than 16 assets');
@@ -56,9 +57,10 @@ class FakeCluster extends EventEmitter {
     bind(ref, name, asset) { this.need(ref, 'effect', 'bind'); this.need(asset, 'asset', 'bind'); this.op('bind'); }
     uniform(ref, name, v) { this.need(ref, 'effect', 'uniform'); if (v.some((x) => typeof x !== 'number' || !isFinite(x))) this.errors.push(name + ' = ' + v); this.uniforms[name] = v; this.of[ref + name] = v; this.op('uniform'); }
     animate(ref, o) {
+        this.animId = (this.animId || 0) + 1;
         this.need(ref, 'effect', 'animate'); this.op('animate');
         o.keys.forEach((k) => { if ([2, 4, 5].indexOf(k.length) < 0 || k.some((x) => typeof x !== 'number' || !isFinite(x))) this.errors.push('animate ' + JSON.stringify(o)); });
-        this.anims.push({ ref, o }); return o.anim || 1;
+        this.anims.push({ ref, o }); return o.anim || this.animId;
     }
     stop(ref) { this.need(ref, 'effect', 'stop'); this.op('stop'); }
     drop(ref) { if (!this.things[ref]) this.errors.push('drop of ' + ref); delete this.things[ref]; this.op('drop'); }
@@ -70,7 +72,7 @@ Module._load = function (req) {
     return load.apply(this, arguments);
 };
 const Feed = require(path.join(SRC, 'feed.js')), Dash = require(path.join(SRC, 'dash.js'));
-const styles = require(path.join(SRC, 'styles.js')), gauges = require(path.join(SRC, 'gauges.js')), options = require(path.join(SRC, 'options.js')), tz = require(path.join(SRC, 'tz.js'));
+const scene = require(path.join(SRC, 'scene.js')), styles = require(path.join(SRC, 'styles.js')), gauges = require(path.join(SRC, 'gauges.js')), options = require(path.join(SRC, 'options.js')), tz = require(path.join(SRC, 'tz.js'));
 
 /** A start of the app's parts: feed(iface, field, value) is a signal from the car; saved: settings in the file. */
 function start(saved) {
@@ -287,6 +289,75 @@ const tests = {
         unit(3, 2); set(350, 176 - 0); assert(Math.abs(s.dash.feed.num('tyreLow') - 2.41) < 0.01); assert(Math.abs(s.dash.feed.num('tyreHot') - 57.8) < 0.1);
         set(65535, 65535); assert.strictEqual(s.dash.feed.num('tyreLow'), null);
         clean(s);
+    },
+    'values turn yellow, then red, at the limits picked': async () => {
+        const s = dash({ units: 'metric' }), f = s.dash.feed, st = (id) => gauges.read(id, f, (k) => s.dash.get(k), s.dash.units()).state;
+        [[40, 'cold'], [76, 'cold'], [90, 'ok'], [119, 'ok'], [120, 'warn'], [129, 'warn'], [130, 'hot']].forEach((x) => { oil(s, x[0]); assert.strictEqual(st('oil'), x[1], 'oil ' + x[0]); });
+        s.dash.apply({ warnOil: 115 }); oil(s, 110); assert.strictEqual(st('oil'), 'warn'); oil(s, 115); assert.strictEqual(st('oil'), 'hot');
+        const tank = (l) => s.feed('de.bmw.infotainment.KombiIF', 'statusRangeTankStatus', { fluidLevelFuelTank: l, range: l * 10 });
+        tank(38); assert.strictEqual(st('fuel'), 'ok'); tank(10); assert.strictEqual(st('fuel'), 'warn'); assert.strictEqual(st('range'), 'warn'); tank(5); assert.strictEqual(st('fuel'), 'hot'); assert.strictEqual(st('range'), 'hot');
+        assert.strictEqual(st('trans'), 'none');
+        clean(s);
+    },
+    "tyres are judged by the car's own targets, or the driver's": async () => {
+        const s = dash(), f = s.dash.feed, T = 'de.bmw.infotainment.vehicle.TPMS', st = (id) => gauges.read(id, f, (k) => s.dash.get(k), s.dash.units()).state;
+        const four = (name, v) => { const o = {}; ['FL', 'FR', 'RL', 'RR'].forEach((c, i) => { o[name + c + 'H'] = v[i]; }); return o; };
+        const p = (...v) => s.feed(T, 'statusTyrePressure', four('actualValuePressureTyre', v)), want = (...v) => s.feed(T, 'statusTargetTyrePressure', four('targetPressureTyre', v));
+        p(23, 20, 19, 30); assert.deepStrictEqual(['tyrePFL', 'tyrePFR', 'tyrePRL', 'tyrePRR'].map(st), ['ok', 'warn', 'hot', 'ok'], 'no target known');
+        want(24, 24, 29, 29); p(24, 22, 24, 29); assert.deepStrictEqual(['tyrePFL', 'tyrePFR', 'tyrePRL', 'tyrePRR'].map(st), ['ok', 'warn', 'hot', 'ok']);
+        assert.strictEqual(f.num('tyreLow'), 2.4); assert.strictEqual(f.lowest(), 'RL'); assert.strictEqual(st('tyreLow'), 'hot');
+        p(28, 24, 29, 29); assert.strictEqual(st('tyrePFL'), 'warn', 'over-inflated'); assert.strictEqual(st('tyreLow'), 'ok');
+        s.dash.apply({ tyreFront: 1.8 }); p(18, 18, 29, 29); assert.strictEqual(st('tyrePFL'), 'ok'); s.dash.apply({ tyreFront: 0 }); assert.strictEqual(st('tyrePFL'), 'hot');
+        want(65535, 65535, 65535, 0); assert.strictEqual(f.target('FL'), null); assert.strictEqual(f.target('RR'), null);
+        clean(s);
+    },
+    'fine tyres never look like a warning, in any colour scheme': async () => {
+        const far = (a, b) => Math.sqrt(a.reduce((n, v, i) => n + (v - b[i]) * (v - b[i]), 0));
+        Object.keys(styles.SCHEMES).forEach((c) => { const x = styles.scheme('track', c, 100); [['text', 'hot'], ['text', 'warn'], ['warn', 'hot'], ['bar', 'hot'], ['bar', 'warn'], ['cold', 'text'], ['cold', 'bar']].forEach((p) => assert(far(x[p[0]], x[p[1]]) > 60, c + ': ' + p + ' ' + Math.round(far(x[p[0]], x[p[1]])))); });
+    },
+    'Sport Individual shows whenever the car says so, on an M car too': async () => {
+        for (const v of [3, '3', 'SPORT_INDIVIDUAL', 16, 'PHEV_SPORT_INDIVIDUAL', { name: 'SPORT_INDIVIDUAL', value: 3 }]) {
+            const s = dash(); s.feed(MD, 'controlDisplayMSystems', { controlDisplayEngineMode: 3 }); drive(s, v);
+            assert.strictEqual(s.dash.shown.mode, 'individual', JSON.stringify(v)); drive(s, 1); assert.strictEqual(s.dash.shown.mode, 'sport'); clean(s);
+        }
+    },
+    'D, S and M as the car reports them': async () => {
+        const s = dash(), VI = 'de.bmw.infrastructure.VehicleInformation', f = s.dash.feed; drive(s, 1);
+        const gear = (g, st) => s.feed(VI, 'statusGearboxDrive', { statusActualGearDrive: g, statusActualStageDrive: st }), prog = (p) => s.feed(MD, 'dataDisplayGearbox', { displayProgramGearbox: p });
+        const seen = () => { const p = scene.program(f, 'sport'); return scene.gearText(f.car.data(), p) + '/' + p; }, cell = () => s.dash.shown.sc.cells.find((c) => c.id === 'prog').key();
+        gear('G4', 'D'); assert.strictEqual(seen(), '4/D'); assert.strictEqual(cell(), 'D');
+        prog(1); assert.strictEqual(seen(), '4/S'); prog('M_MINUS_PROGRAMM'); assert.strictEqual(seen(), '4/M'); assert.strictEqual(cell(), 'M');
+        gear('N_OR_P', 'D'); assert.strictEqual(seen(), 'M/M', 'standing in D, no gear in'); assert.strictEqual(cell(), ''); prog(0); assert.strictEqual(seen(), 'D/D');
+        ['P', 'R', 'N'].forEach((x) => { gear(x === 'R' ? 'R' : 'N_OR_P', x); assert.strictEqual(seen(), x + '/D'); });
+        clean(s);
+    },
+    'boost: in the unit of the car, and only once it has moved': async () => {
+        const s = dash(), f = s.dash.feed, b = (n) => s.feed(FES, 'statusSwitchDriveDynamicSport2', { displayBoostPressure: n });
+        b(0); assert.strictEqual(f.num('boost'), null, 'may be stuck'); b(120); assert(Math.abs(f.num('boost') - 1.2) < 1e-9); b(255); assert(Math.abs(f.num('boost') - 1.2) < 1e-9);
+        s.feed('de.bmw.infotainment.vehicle.Vehicle', 'statusNewCurrentUnitsStatusExt', { unitOfMeasurementAirPressure: 3, unitOfMeasurementTemperature: 2 });
+        b(200); assert.strictEqual(gauges.text('press', f.num('boost'), { press: 'psi' })[0], '20');
+        clean(s);
+    },
+    'the boost scale ends at the most the engine has shown, and is kept': async () => {
+        const s = dash({ engineKw: 280 }), f = s.dash.feed, VW = 'de.bmw.infotainment.vehicle.Vehicle2';
+        const run = (bar, pct) => { s.feed(FES, 'statusSwitchDriveDynamicSport2', { displayBoostPressure: Math.round(bar * 100) }); s.feed(FES, 'statusVehicleDynamicEngine', { displaySportEnginePower: pct }); for (let t = 0; t <= 400; t += 40) f._learn(clock += 40); };
+        let clock = 1e6; drive(s, 1); run(0, 0); assert.strictEqual(f.boostTop(), 1.2);
+        run(0.7, 40); assert.strictEqual(f.boostTop(), 1.2, 'part load says nothing about the top'); run(0.7, 40); run(0.9, 97); run(0.9, 97); assert.strictEqual(f.boostTop(), 0.9);
+        f.boostRun = []; s.feed(FES, 'statusSwitchDriveDynamicSport2', { displayBoostPressure: 190 }); f._learn(clock += 40); assert.strictEqual(f.boostTop(), 0.9, 'a spike'); f.boostRun = [];
+        run(1.4, 98); assert.strictEqual(f.boostTop(), 1.4);
+        s.dash.second(); const kept = s.values._boost; assert.deepStrictEqual(kept, { bar: 1.4, full: true }); clean(s);
+        const again = dash({ _boost: kept }); assert.strictEqual(again.dash.feed.boostTop(), 1.4); again.ctx.settings.set('boostMax', 2); assert.strictEqual(again.dash.feed.boostTop(), 2);
+        again.ctx.settings.set('boostMax', 0); assert.strictEqual(again.dash.feed.boostTop(), 1.2, 'picked again: learns again'); void VW; clean(again);
+    },
+    'full boost: the light runs while it lasts, then stops': async () => {
+        const s = dash({ sweep: false, boostMax: 1 }), b = (n) => s.feed(FES, 'statusSwitchDriveDynamicSport2', { displayBoostPressure: n }), go = (v) => s.feed('de.bmw.infotainment.vehicle.Vehicle2', 'statusCarSpeed2', { speedVehicleCentreOfGravity: v * 64 });
+        drive(s, 1); rpm(s, 3000); go(60); b(0); b(50); await sleep(250);
+        const loops = () => s.cr.anims.filter((x) => x.o.loop).length; assert.strictEqual(loops(), 0);
+        b(95); await sleep(250); assert.strictEqual(loops(), 2, 'the bar and the panel'); await sleep(300); assert.strictEqual(loops(), 2, 'started once');
+        assert(!s.cr.anims.some((x) => x.o.loop && x.ref === s.dash.live.dial.ref), 'the dial stays as it is');
+        b(85); await sleep(200); assert(s.dash.boosting, 'holds on a little below'); b(40); await sleep(900); assert(!s.dash.boosting); assert.strictEqual(s.cr.count.stop, 2);
+        s.dash.apply({ boostFx: false }); b(100); await sleep(250); assert.strictEqual(loops(), 2, 'switched off');
+        s.dash.apply({ boostFx: true }); go(0); await sleep(250); assert.strictEqual(loops(), 2, 'standing still'); clean(s);
     },
     'broken values in the settings file fall back to the defaults': async () => {
         const s = dash({ lookPlus: 'nonsense', colourPlus: 7, bar1: null, redline: 'x', rate: -1, bright: 3 }); drive(s, 2); rpm(s, 900);

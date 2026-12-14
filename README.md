@@ -33,6 +33,18 @@ Plus Artura, Road trip and BMW orange. Change anything afterwards and keep it as
 
 ![The Setups page on the centre screen](docs/images/page-setups.png)
 
+## Colours that mean something
+
+![Full boost in Sport: arrows run up the red boost bar, water and oil are yellow](docs/images/full-boost.png)
+
+- **Temperatures** are M blue while they warm up, then yellow and red towards their limits. The limits are yours to change.
+- **Tyres** turn yellow and red against the pressures the car itself asks for.
+- **Boost** goes from neutral to red on the way up. The scale learns the most your engine makes, and light runs through
+  the bar at full boost.
+- **D, S or M** next to the gear, as the car reports it.
+
+[All limits and where they come from](docs/guide.md#warnings)
+
 ## How it stays smooth
 
 - **The cluster moves the needles, not the app.** A new value goes out as one small message, "glide from where you are to
@@ -49,7 +61,7 @@ Plus Artura, Road trip and BMW orange. Change anything afterwards and keep it as
 
 ```
 node bench/server.js        # then open http://localhost:8090
-node test/run.js            # 24 checks; run the bench once first, it builds the app
+node test/run.js            # 32 checks; run the bench once first, it builds the app
 ```
 
 Needs Node and Python 3. The page shows the cluster, the drive modes, sliders for the car's values, and the settings page, which
@@ -63,7 +75,10 @@ real one on the car.
 - **The app in a real cluster.** Positions follow the known limits: the hood's edge, the seat belt light and BMW's gear letter.
 - **The 48 V battery reading.** A car that doesn't answer shows "NO DATA".
 - **Transmission temperature** was read this way on a G22 with the 8-speed ZF; other gearboxes may not answer.
-- **M cars.** The drive mode comes from the M Drive engine setting, so Sport Individual never shows by itself.
+- **Full M cars** (M3, M5, X3 M and so on) have no Sport Individual in their menus, so on those the app follows the engine setting in M Setup:
+  Efficient, Sport or Sport Plus. Every other BMW reports Sport Individual and the app shows it. Neither is tested here on a car.
+- **The temperature limits.** The car gives none, and BMW publishes none; the defaults are what
+  [owners and tuners report](docs/guide.md#warnings).
 - **Left and right in the G-force panel** may be swapped; there is a switch for it.
 
 ## Changing it

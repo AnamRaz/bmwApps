@@ -25,6 +25,7 @@ const Z = { back: 0, dial: 10, lamps: 11, bars: 12, left: 13, pow: 14, art: 20, 
 const SLIDE_MIN = 30, SLIDE_MAX = 160;                     // ms a value takes to its new place
 const KNOWN_MODE_LATE = 4000;                              // no drive mode from the car by then: Comfort
 const BLINK_MS = 60;                                       // past the shift point: lamps on and off, 8 times a second
+const SURGE_MS = 420;                                      // full boost: one turn of the running light
 const c01 = (c) => c.map((v) => v / 255);
 
 class Dash {
@@ -89,6 +90,7 @@ class Dash {
     units() { return { system: this.get('units'), power: this.get('powerUnit'), press: this.get('pressUnit') }; }
     setting(k) {
         if (k === 'rate') return this.arm();
+        if (k === 'boostMax') this.feed.forgetBoost();     // picked again: learn again
         if (k !== 'setup' && !this.item(k)) return undefined;      // a saved setup, not a setting
         if (k === 'demo' || k === 'autoStart' || k[0] === '_') return undefined;
         if (this.hush) return undefined;                   // a setup is being written: one refresh at its end
@@ -174,20 +176,23 @@ class Dash {
         this.layer('back', { x: 0, y: 0, w: W, h: H }, shaders.backdrop(W, H, s.hole));
         // the digits' sheets, the picture and its colours
         const sf = scene.sheet(s.digits.speedFont), gf = scene.sheet(s.digits.gearFont);
-        const sa = this.assets[s.digits.speedFont] || this.asset(s.digits.speedFont, sf.w, sf.h, 'r8', sf.px);
-        const ga = this.assets[s.digits.gearFont] || this.asset(s.digits.gearFont, gf.w, gf.h, 'r8', gf.px);
+        const sa = this.assets[s.digits.speedFont] || this.asset(s.digits.speedFont, sf.w, sf.tall, 'r8', sf.px);
+        const ga = this.assets[s.digits.gearFont] || this.asset(s.digits.gearFont, gf.w, gf.tall, 'r8', gf.px);
         s.cells.forEach((k) => { k.last = k.key(); k.at = t0; k.draw(this.art); });
         const aa = this.asset('art', W, H, 'r8', this.art.px);
         const pal = Buffer.alloc(32, 255);
-        ['line', 'alt', 'text', 'accent', 'hot', 'gear', 'num', 'cold'].forEach((n, i) => sc[n].forEach((v, k) => { pal[i * 4 + k] = v; }));
+        ['line', 'alt', 'text', 'accent', 'hot', 'gear', 'warn', 'cold'].forEach((n, i) => sc[n].forEach((v, k) => { pal[i * 4 + k] = v; }));
         const pa = this.asset('pal', 8, 1, 'rgba8', pal);
 
         const main = s.dial || s.strip;
         this.layer('dial', main, main.fs, ring);
         if (s.lamps) this.layer('lamps', s.lamps, s.lamps.fs, { u_a: c01(sc.lights[0]), u_b: c01(sc.lights[1]), u_c: c01(sc.lights[2]), u_flash: [0] });
-        if (s.bars) this.layer('bars', s.bars, s.bars.fs);
-        if (s.left) this.layer('left', s.left, s.left.fs, s.left.ball ? { u_head: ring.u_head } : { u_tail: ring.u_tail, u_head: ring.u_head });
+        const heat = { u_warn: c01(sc.warn), u_hot: c01(sc.hot) };
+        if (s.bars) this.layer('bars', s.bars, s.bars.fs, s.bars.heat ? heat : {});
+        if (s.left) this.layer('left', s.left, s.left.fs, s.left.ball ? { u_head: ring.u_head } : Object.assign({ u_tail: ring.u_tail, u_head: ring.u_head }, heat));
         if (s.pow) this.layer('pow', s.pow, s.pow.fs, { u_tail: ring.u_tail, u_head: ring.u_head });
+        if (s.bars) this.live.bars.surge = s.bars.heat;
+        if (s.left) this.live.left.surge = !!s.left.heat;
         const before = this.live.art, art = this.layer('art', { x: 0, y: 0, w: W, h: H }, shaders.ART);
         if (art !== before) { c.bind(art.ref, 'u_art', aa); c.bind(art.ref, 'u_pal', pa); }
         const was = this.live.digits, dg = this.layer('digits', s.digits, s.digits.fs, { u_sc: c01(sc.speed), u_gc: c01(sc.gear) });
@@ -238,13 +243,31 @@ class Dash {
             ms = Math.max(SLIDE_MIN, Math.min(SLIDE_MAX, now - p.at));
         }
         const keys = ms ? [[0].concat(from.map(r)), [ms].concat(vals)] : [[0].concat(vals)];
-        const anim = this.client.animate(x.ref, { property: 'uniform', name: 'u_v', anim: p ? p.anim : 1, keys });
+        const anim = this.client.animate(x.ref, { property: 'uniform', name: 'u_v', anim: p ? p.anim : 0, keys });
         x.slide = { from, to: vals, at: now, ms, anim };
     }
     /** This cluster-render plays no animations: from now on every value is set directly, a step at a time. */
     steps() {
         this.log.warn('cluster-render plays no animations here: the needles move in steps');
-        Object.keys(this.live).forEach((n) => { const x = this.live[n]; if (x.slide) { this.client.stop(x.ref, x.slide.anim); x.slide = null; } });
+        Object.keys(this.live).forEach((n) => { const x = this.live[n]; if (x.slide) { this.client.stop(x.ref, x.slide.anim); x.slide = null; } ['turn', 'fade'].forEach((k) => { if (x[k]) this.client.stop(x.ref, x[k]); x[k] = 0; }); x.full = false; });
+    }
+    /**
+     * Full boost: light runs through the boost bar (and the Performance panel's) and it glows, from 92 % of the most this engine
+     * makes until it is back under 80 %. Two small messages a layer at each end; the cluster plays the rest by itself.
+     */
+    surge(now) {
+        const f = this.feed, b = f.num('boost'), v = f.num('speed'), part = isNum(b) ? b / f.boostTop() : 0;
+        const on = this.get('boostFx') && this.noRamp < 3 && b > 0.3 && v > 5 && part >= (this.boosting ? 0.8 : 0.92);
+        this.boosting = on;
+        Object.keys(this.live).forEach((n) => {
+            const x = this.live[n], c = this.client;
+            if (!x.surge || (!on && !x.turn)) return;
+            if (on !== !!x.full) {
+                x.full = on; x.since = now;
+                if (on && !x.turn) x.turn = c.animate(x.ref, { property: 'uniform', name: 'u_t', loop: true, keys: [[0, 0], [SURGE_MS, 1]] });
+                x.fade = c.animate(x.ref, { property: 'uniform', name: 'u_full', anim: x.fade || 0, keys: on ? [[0, 0], [160, 1]] : [[0, 1], [320, 0]] });
+            } else if (!on && now - x.since > 600) { c.stop(x.ref, x.turn); x.turn = 0; }
+        });
     }
     tick() {
         const s = this.shown, now = Date.now();
@@ -273,8 +296,9 @@ class Dash {
             if (sc.bars) {
                 const r = sc.bars.ids.map((id) => gauges.read(id, f, (k) => this.get(k), this.units()));
                 this.slide('bars', [0, 1, 2, 3].map((i) => (r[i] ? r[i].frac : 0)), 0.004);
-                r.forEach((g, i) => this.set(this.live.bars, 'u_c' + i, c01(g.state === 'hot' ? s.scheme.hot : g.state === 'cold' ? s.scheme.cold : s.scheme.bar)));
+                r.forEach((g, i) => this.set(this.live.bars, 'u_c' + i, c01((gauges.LIST[sc.bars.ids[i]].rise ? null : { hot: s.scheme.hot, warn: s.scheme.warn, cold: s.scheme.cold }[g.state]) || s.scheme.bar)));
             }
+            this.surge(now);
             if (sc.left && sc.left.ids) this.slide('left', sc.left.ids.map((id) => gauges.read(id, f, (k) => this.get(k), this.units()).frac), 0.004);
         }
         if (sc.left && sc.left.ball && this.n % 2 === 0) {
@@ -285,12 +309,12 @@ class Dash {
     }
     digits(s, d, over, now) {
         const sc = s.sc.digits, k = this.get('units') === 'metric' ? 1 : 1 / 1.609344;
-        const speed = isNum(d.speed) ? String(Math.max(0, Math.round(d.speed * k))) : '-', gear = scene.gearText(d), key = speed + '|' + gear + '|' + over;
+        const speed = isNum(d.speed) ? String(Math.max(0, Math.round(d.speed * k))) : '-', gear = scene.gearText(d, scene.program(this.feed, this.shown.mode)), key = speed + '|' + gear + '|' + over;
         if (key === s.text) return;
         const old = s.text.split('|'), x = this.live.digits;
         s.text = key; this.digitsAt = now;
         if (old[0] !== speed) this.client.uniform(x.ref, 'u_s', [].concat.apply([], scene.layText(sc.speedFont, speed, sc.speedX, 3)), { type: 'vec3' });
-        if (old[1] !== gear) this.set(x, 'u_g', scene.layText(sc.gearFont, gear, sc.gearX, 1)[0]);
+        if (old[1] !== gear) this.set(x, 'u_g', scene.layText(sc.gearFont, gear, /\d/.test(gear) ? sc.gearX : sc.midX, 1)[0]);
         this.set(x, 'u_gc', c01(over ? s.scheme.hot : s.scheme.gear));
     }
     /** Redraws the text cells whose value changed, a few at a time so one tick never takes long. */
@@ -316,6 +340,8 @@ class Dash {
     second() {
         this.rate = this.sent; this.sent = 0;
         if (this.preview && Date.now() >= this.preview.until) { this.preview = null; this.shown = this.shown && this.mode() === this.shown.mode ? this.shown : null; }
+        const L = this.feed.learnt, kept = this.ctx.settings.get('_boost') || {};
+        if (L.bar && (L.full !== kept.full || !(Math.abs(L.bar - kept.bar) < 0.02))) this.ctx.settings.set('_boost', { bar: L.bar, full: L.full });
         this.refresh();
     }
     /** The cluster service went away. Twice in a minute: send less often until the next start. */

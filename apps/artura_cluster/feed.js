@@ -19,6 +19,7 @@ const Car = require('./kit/car');
 const isNum = (v) => typeof v === 'number' && isFinite(v);
 const CORNERS = ['FL', 'FR', 'RL', 'RR'];
 const FRESH_MS = 3000;
+const BOOST_START = 1.2;                               // bar: full boost until the engine has shown its own
 // FES ActualValueModeDrivingExperience2 on the wire -> our mode (15..23: plug-in hybrids)
 const MODES = {
     1: 'sport', 2: 'plus', 3: 'individual', 4: 'comfort', 5: 'comfort', 6: 'comfort', 7: 'eco', 8: 'eco', 9: 'eco', 10: 'comfort',
@@ -27,6 +28,7 @@ const MODES = {
 
 /** The drive mode from FES, as a wire number or its enum name. */
 function modeOf(raw) {
+    if (raw && typeof raw === 'object') return modeOf(raw.name === undefined ? raw.value : raw.name);
     const v = typeof raw === 'string' && /^\d+$/.test(raw.trim()) ? Number(raw.trim()) : raw;
     if (typeof v === 'number') return MODES[v] || null;
     const u = String(v || '').trim().toUpperCase().replace(/^PHEV_/, '');
@@ -51,7 +53,7 @@ const DEMO = {
     intake: () => 34, ambient: () => 21, range: () => 452, fuel: () => 62, b48: () => 78, b48a: (d) => (d.gLong < -0.2 ? -32 : 12),
     timing: (d) => 8 + d.rpm / 500, rail: (d) => 60 + d.rpm / 40, volts: () => 14.2, baro: () => 101,
 };
-const DEMO_TYRES = { p: { FL: 2.4, FR: 2.4, RL: 2.6, RR: 2.5 }, t: { FL: 41, FR: 43, RL: 46, RR: 47 } };
+const DEMO_TYRES = { tgt: { FL: 2.4, FR: 2.4, RL: 2.6, RR: 2.6 }, p: { FL: 2.4, FR: 2.4, RL: 2.6, RR: 2.5 }, t: { FL: 41, FR: 43, RL: 46, RR: 47 } };
 
 class Feed {
     constructor(ctx, get) {
@@ -59,7 +61,7 @@ class Feed {
         this.cfg = ctx.spec.config || {};
         this.mode = null; this.modeFns = []; this.stateFns = [];
         this.v = {};                                   // name -> [value, when] for what isn't in Car
-        this.tyres = { p: {}, t: {} };
+        this.tyres = { p: {}, t: {}, tgt: {} };       // tgt: the pressure the car wants in each
         this.carUnits = {};
         this.needs = [];
         this.look = null;                              // { names, until }: reads the settings page wants for a moment
@@ -67,6 +69,9 @@ class Feed {
         this.state = undefined; this.stateKnown = null;
         this.trip = { km: 0, ms: 0, at: 0 };
         this.peak = {};
+        this.boostRun = [];                            // [when, bar]: the last half second
+        const kept = ctx.settings.get('_boost');
+        this.learnt = kept && isNum(kept.bar) ? { bar: kept.bar, full: kept.full === true } : { bar: 0, full: false };
         this.g = { lat: 0, long: 0 };
         this.car = new Car(ctx, ['rpm', 'speed', 'temps', 'accel', 'gear', 'torque'], this._signals());
         this.car.onSample((d, t) => this._sample(d, t), () => { this.resetTrip(); });
@@ -101,6 +106,7 @@ class Feed {
             'de.bmw.infotainment.vehicle.TPMS': {
                 $pollMs: 10000,
                 statusTyrePressure: tyre('p', 'actualValuePressureTyre', (x) => this._bar(x)),
+                statusTargetTyrePressure: tyre('tgt', 'targetPressureTyre', (x) => { const b = this._bar(x); return b >= 1 && b <= 6 ? b : null; }),
                 statusTyreTemperature: tyre('t', 'actualValueTemperatureTyre', (x) => this._tyreC(x)),
             },
             'de.bmw.infotainment.vehicle.Vehicle': {
@@ -125,14 +131,18 @@ class Feed {
                 },
             },
             'de.bmw.infotainment.misc.MDrive': {
-                controlDisplayMSystems: (v) => { const m = mModeOf(v); this.mCar = this.mCar || !!m; if (m && !this.fesWorks) this._setMode(m, 'M Drive'); },
+                controlDisplayMSystems: (v) => {
+                    const all = JSON.stringify(v), m = mModeOf(v);
+                    if (all !== this.mRaw) { this.mRaw = all; this.log.info('M Setup: ' + all); }       // what else an M car says there
+                    this.mCar = this.mCar || !!m; if (m && !this.fesWorks) this._setMode(m, 'M Drive');
+                },
                 dataDisplayGearbox: (v) => {
                     const p = v && v.displayProgramGearbox;
                     this.program = p === 1 || /^S_/.test(String(p)) ? 'S' : p === 2 || /^M_/.test(String(p)) ? 'M' : null;
                 },
             },
             'de.bmw.infotainment.drivingexcitement.FES': {
-                statusSwitchDriveDynamicSport2: (v) => { const b = v && v.displayBoostPressure; if (isNum(b) && b !== 255) this.put('boostFes', b * 0.01); },
+                statusSwitchDriveDynamicSport2: (v) => this._boost(v && v.displayBoostPressure),
                 statusVehicleDynamicEngine: (v) => { const p = v && v.displaySportEnginePower; if (isNum(p) && p >= 0 && p <= 150) this.put('powerPct', p); },
                 statusFESVehicleDynamicSwitchHMI: (v) => {
                     const raw = v && v.actualValueModeDrivingExperience, m = modeOf(raw);
@@ -159,6 +169,37 @@ class Feed {
         if (!isNum(raw) || raw < 0 || raw >= 65535) return null;
         return this.carUnits.temp === 'F' ? (raw - 72) * 5 / 9 : raw - 40;
     }
+
+    /**
+     * The sport display's boost: 0.01 bar a step, or 0.1 psi in a car set to psi (seen by a Redline user: 20 psi sent
+     * as 200). Some cars send one number for ever, so it counts only once it has moved; until then the engine unit is
+     * asked (app.json boostAbs).
+     */
+    _boost(raw) {
+        if (!isNum(raw) || raw === 255 || raw < 0) return;
+        if (this.boostFirst === undefined) this.boostFirst = raw;
+        if (raw !== this.boostFirst) this.boostMoved = true;
+        if (this.boostMoved) this.put('boostFes', this.carUnits.press === 'PSI' ? raw * 0.1 / 14.5038 : raw * 0.01);
+    }
+    /** Keeps the most boost this engine has held for a third of a second, and whether that was with the engine near full load. */
+    _learn(t) {
+        const b = this.num('boost'), r = this.boostRun, L = this.learnt;
+        if (b === null || b > 3) { r.length = 0; return; }
+        r.push([t, b]);
+        while (t - r[0][0] > 500) r.shift();
+        if (t - r[0][0] < 330) return;
+        const held = Math.min.apply(null, r.map((x) => x[1]));
+        if (held > L.bar) L.bar = Math.round(held * 100) / 100;
+        if (held >= 0.5 && held > L.bar * 0.9 && this.num('load') >= 0.85) L.full = true;
+    }
+    /** Full boost, bar: the driver's number, else the most this engine has shown (a usual figure until it has been near full load). */
+    boostTop() {
+        const own = this.get('boostMax'), L = this.learnt;
+        if (own > 0) return own;
+        if (this.demo()) return 1.25;
+        return L.bar > BOOST_START || L.full ? L.bar : BOOST_START;
+    }
+    forgetBoost() { this.learnt = { bar: 0, full: false }; this.boostRun = []; }
 
     /* ---------- switching on and off ----------
      * cluster-render turns itself off for good when the cluster goes away twice just after a layer was made, so no
@@ -222,6 +263,7 @@ class Feed {
         const k = Math.min(1, dt / 120);
         if (isNum(d.gLat)) this.g.lat += (d.gLat - this.g.lat) * k;
         if (isNum(d.gLong)) this.g.long += (d.gLong - this.g.long) * k;
+        if (!d.demo) this._learn(t);
         const top = (n, v) => { if (isNum(v) && !(this.peak[n] >= v)) this.peak[n] = v; };
         top('torque', d.torque); top('power', this.num('power')); top('boost', this.num('boost'));
         top('lat', Math.abs(this.g.lat)); top('accel', Math.max(0, this.g.long)); top('brake', Math.max(0, -this.g.long)); top('speed', d.speed);
@@ -253,7 +295,7 @@ class Feed {
             case 'timing': case 'rail': case 'throttle': return this.kept(name, 5000);
             case 'volts': case 'b48': case 'b48a': return this.kept(name, 60000);
             case 'fuel': { const l = this.kept('fuelL'); return l === null ? null : Math.min(100, l / this.get('tankLitres') * 100); }
-            case 'tyreLow': { const p = CORNERS.map((c) => this.tyre('p', c)).filter(isNum); return p.length ? Math.min.apply(null, p) : null; }
+            case 'tyreLow': { const c = this.lowest(); return c ? this.tyre('p', c) : null; }
             case 'tyreHot': { const t = CORNERS.map((c) => this.tyre('t', c)).filter(isNum); return t.length ? Math.max.apply(null, t) : null; }
             case 'gLat': return Math.abs(this.g.lat);
             case 'gLong': return this.g.long;
@@ -267,6 +309,16 @@ class Feed {
             case 'tripAvg': return this.trip.ms > 5000 ? this.trip.km / (this.trip.ms / 3600000) : null;
             default: return this.kept(name);
         }
+    }
+    /** The pressure tyre c should have: the driver's own number, else what the car asks for, else null. */
+    target(c) {
+        const own = this.get(c[0] === 'F' ? 'tyreFront' : 'tyreRear');
+        return own > 0 ? own : this.tyre('tgt', c);
+    }
+    /** The tyre furthest below its target (the lowest, where no target is known), or null. */
+    lowest() {
+        const rank = (c) => this.tyre('p', c) / (this.target(c) || 2.4);
+        return CORNERS.filter((c) => this.tyre('p', c) !== null).sort((a, b) => rank(a) - rank(b))[0] || null;
     }
     tyre(kind, c) {
         const v = (this.demo() ? DEMO_TYRES : this.tyres)[kind][c];

@@ -4,15 +4,15 @@
  *
  * Colours are sRGB 0..255. The background is always pure black: the cluster lifts anything darker than mid grey.
  *   tail, head   the rev arc where it starts and at the needle        hot    past the redline
- *   speed, gear  the big digits                                       cold   a temperature below its working range
+ *   speed, gear  the big digits                                       cold   still warming up: BMW M's light blue
  *   alt          a second accent; stripe: the three palette places of the M stripe by the mode name
  *   lights       the three groups of shift lights (left, middle, right; or outside in)
  */
 const WHITE = [244, 246, 248], RED = [255, 46, 38];
 const M1 = [79, 180, 255], M2 = [38, 84, 228], M3 = [232, 38, 45];      // BMW M: light blue, dark blue, red
 const BASE = {
-    line: [112, 116, 122], alt: WHITE, text: WHITE, hot: RED, cold: [70, 150, 255],
-    num: WHITE, speed: WHITE, gear: WHITE, bar: [226, 222, 212], stripe: null,
+    line: [112, 116, 122], alt: WHITE, text: WHITE, hot: RED, cold: M1,
+    warn: [255, 208, 0], speed: WHITE, gear: WHITE, bar: [226, 222, 212], stripe: null,
 };
 const S = (o) => Object.assign({}, BASE, o);
 
@@ -21,16 +21,16 @@ const SCHEMES = {
     ice: S({ name: 'Ice white', accent: [150, 196, 255], tail: [58, 84, 124], head: [214, 232, 255], gear: [255, 138, 30], lights: [[150, 196, 255], WHITE, RED] }),
     amber: S({ name: 'Artura amber', accent: [255, 138, 30], tail: [150, 132, 104], head: [255, 246, 226], gear: [255, 138, 30], lights: [[52, 220, 96], RED, [56, 120, 255]] }),
     m: S({ name: 'M Tricolour', accent: M1, tail: M2, head: M1, alt: M2, hot: M3, lights: [M1, M2, M3], stripe: ['ACCENT', 'ALT', 'HOT'] }),
-    mred: S({ name: 'M Competition', accent: M3, tail: [96, 10, 16], head: [255, 70, 60], gear: [255, 58, 50], alt: M2, cold: M1, lights: [M3, M3, M1], stripe: ['COLD', 'ALT', 'ACCENT'] }),
+    mred: S({ name: 'M Competition', accent: M3, tail: [96, 10, 16], head: [255, 70, 60], gear: [255, 58, 50], alt: M2, lights: [M3, M3, M1], stripe: ['COLD', 'ALT', 'ACCENT'] }),
     mblue: S({ name: 'M Performance', accent: M1, tail: [16, 40, 130], head: [120, 206, 255], gear: M1, alt: M2, hot: M3, lights: [M2, M1, M3], stripe: ['ACCENT', 'ALT', 'HOT'] }),
     papaya: S({ name: 'Papaya', accent: [255, 128, 0], tail: [124, 48, 0], head: [255, 150, 30], gear: [255, 128, 0], lights: [[255, 128, 0], [255, 128, 0], WHITE] }),
     red: S({ name: 'Red', accent: [255, 60, 50], tail: [90, 6, 8], head: [255, 84, 66], gear: [255, 60, 50], lights: [[52, 220, 96], [255, 196, 0], RED] }),
     green: S({ name: 'Racing green', accent: [70, 224, 120], tail: [6, 78, 40], head: [120, 240, 150], gear: [70, 224, 120], lights: [[70, 224, 120], [255, 196, 0], RED] }),
     violet: S({ name: 'Violet', accent: [184, 120, 255], tail: [64, 26, 130], head: [210, 160, 255], gear: [184, 120, 255], lights: [[184, 120, 255], [255, 90, 200], WHITE] }),
-    mono: S({ name: 'Monochrome', accent: WHITE, tail: [84, 86, 90], head: WHITE, cold: [150, 170, 200], lights: [WHITE, WHITE, RED] }),
+    mono: S({ name: 'Monochrome', accent: WHITE, tail: [84, 86, 90], head: WHITE, lights: [WHITE, WHITE, RED] }),
     classic: S({
-        name: 'BMW orange', accent: [255, 110, 20], tail: [120, 36, 0], head: [255, 120, 24], gear: [255, 110, 20], num: [255, 122, 30], speed: [255, 122, 30],
-        text: [255, 150, 70], bar: [255, 110, 20], lights: [[255, 110, 20], [255, 110, 20], RED],
+        name: 'BMW orange', accent: [255, 110, 20], tail: [120, 36, 0], head: [255, 120, 24], gear: [255, 110, 20], speed: [255, 122, 30],
+        text: [255, 150, 70], bar: [255, 150, 50], warn: [255, 236, 40], lights: [[255, 110, 20], [255, 110, 20], RED],
     }),
 };
 /** Each look's own colours ("Match the look"). */

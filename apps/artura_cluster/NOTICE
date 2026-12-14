@@ -11,7 +11,7 @@ Besides its own code, the app ships with:
    https://github.com/cauliflowermossgrape/idrive7-apps
    The guard that makes no layers while the car switches on or off (feed.js) follows the idea in that repository's
    Redline app; the boost, baro and intake reads come from its car_vitals and the 48 V battery read from its eDrive
-   app, same licence. Its licence is reproduced below.
+   app; the tyre pressure limits and the psi scale of the boost signal from Redline and car_vitals, same licence. Its licence is reproduced below.
 
 2. cluster_render_client.js: Mozilla Public License 2.0, Copyright (C) 2026 Robert Nisipeanu.
    Unmodified copy from https://github.com/robertnisipeanu/idrive-apps (native/cluster-render).

@@ -9,6 +9,20 @@
 const f = (n) => { const s = String(Math.round(n * 1e4) / 1e4); return /[.e]/.test(s) ? s : s + '.0'; };
 const HEAD = 'precision highp float;\nvarying vec2 v_uv;\n';
 
+/**
+ * Full boost (dash.js surge): u_full fades the effect in and out, u_t runs 0..1 over and over, so streak(x - u_t) is a
+ * band of light with a soft tail that travels one step a turn.
+ */
+const FULL = `uniform float u_full;
+uniform float u_t;
+float streak(float x) { float s = fract(x); return smoothstep(0.35, 0.9, s) * (1.0 - smoothstep(0.9, 1.0, s)); }
+`;
+/** A value that turns yellow, then red, on its way up. */
+const HEAT = `uniform vec3 u_warn;
+uniform vec3 u_hot;
+vec3 heat(vec3 c, float v) { return mix(mix(c, u_warn, smoothstep(0.45, 0.68, v)), u_hot, smoothstep(0.7, 0.92, v)); }
+`;
+
 /** Black behind everything, with a window (x0, y0, x1, y1 in pixels) BMW's own gear letter shows through. */
 function backdrop(w, h, hole) {
     return HEAD + `
@@ -159,37 +173,55 @@ void main() {
 }`;
 }
 
-/** Up to four upright bars. bars: [{ x, w }] in layer pixels; u_v: how full each is. */
+/**
+ * Up to four upright bars in a box of s.w x s.h with s.pad around it. bars: [{ x, w, heat }] in box pixels; u_v: how full
+ * each is. A heat bar (boost) turns yellow and red as it fills; at full boost arrows of light run up it and it glows.
+ */
 function bars(s) {
+    const any = s.bars.some((b) => b.heat);
     const one = (b, i) => `
-    if (x > ${f(b.x)} && x < ${f(b.x + b.w)}) { v = u_v.${'xyzw'[i]}; c = u_c${i}; }`;
+    if (x > ${f(b.x)} && x < ${f(b.x + b.w)}) { v = u_v.${'xyzw'[i]}; c = ${b.heat ? `heat(u_c${i}, v); wave = streak((y + abs(x - ${f(b.x + b.w / 2)}) * 0.8) / 34.0 - u_t) * u_full` : 'u_c' + i}; }`;
+    const glow = s.bars.filter((b) => b.heat).map((b) => `
+        d = min(d, length(max(abs(vec2(x - ${f(b.x + b.w / 2)}, y - ${f(s.h / 2)})) - vec2(${f(b.w / 2)}, ${f(s.h / 2)}), 0.0)));`).join('');
     return HEAD + `
 uniform vec4 u_v;
 ${s.bars.map((b, i) => 'uniform vec3 u_c' + i + ';').join('\n')}
-void main() {
-    float x = v_uv.x * ${f(s.w)}, y = (1.0 - v_uv.y) * ${f(s.h)}, v = -1.0;
-    vec3 c = vec3(0.0);${s.bars.map(one).join('')}
-    if (v < 0.0) { gl_FragColor = vec4(0.0); return; }
+${any ? FULL + HEAT : ''}void main() {
+    float x = v_uv.x * ${f(s.w + 2 * s.pad)} - ${f(s.pad)}, y = ${f(s.h + s.pad)} - v_uv.y * ${f(s.h + 2 * s.pad)}, v = -1.0, wave = 0.0;
+    vec3 c = vec3(0.0);
+    if (y > 0.0 && y < ${f(s.h)}) {${s.bars.map(one).join('')}
+    }
+    if (v < 0.0) {${any ? `
+        if (u_full <= 0.0) { gl_FragColor = vec4(0.0); return; }
+        float d = ${f(s.pad)};${glow}
+        float g = 1.0 - d / ${f(s.pad)};
+        gl_FragColor = vec4(u_hot, g * g * u_full * (0.62 + 0.18 * cos(u_t * 6.2832)));
+        return;` : `
+        gl_FragColor = vec4(0.0); return;`}
+    }
     float t = v * ${f(s.h)}, on = clamp(t - y + 0.5, 0.0, 1.0);
     float cap = (1.0 - smoothstep(1.0, 2.5, abs(y - t + 1.5))) * step(0.004, v);
-    vec3 col = mix(c * (0.62 + 0.38 * y / max(t, 1.0)), vec3(1.0), cap * 0.55);
+    vec3 col = mix(c * (0.62 + 0.38 * y / max(t, 1.0)), vec3(1.0), max(cap * 0.55, wave * 0.8));
     gl_FragColor = vec4(mix(vec3(0.55), col, on), mix(0.14, 1.0, on));
 }`;
 }
 
-/** Three flat bars, one over another: the Performance panel. rows: their y in the layer; bar height s.bh. */
+/** Three flat bars, one over another: the Performance panel. rows: their y in the layer; s.bh high; s.heat: the boost row. */
 function rows(s) {
+    const heat = s.heat !== undefined;
     return HEAD + `
 uniform vec3 u_v;
 uniform vec3 u_tail;
 uniform vec3 u_head;
-void main() {
+${heat ? FULL + HEAT : ''}void main() {
     float x = v_uv.x, y = v_uv.y * ${f(s.h)}, v = -1.0;
 ${s.rows.map((y, i) => `    if (y > ${f(y)} && y < ${f(y + s.bh)}) v = u_v.${'xyz'[i]};`).join('\n')}
     if (v < 0.0) { gl_FragColor = vec4(0.0); return; }
     float on = clamp((v - x) * ${f(s.w)} + 0.5, 0.0, 1.0);
     float cap = (1.0 - smoothstep(1.5, 3.0, abs((v - x) * ${f(s.w)} - 2.0))) * step(0.004, v);
-    vec3 c = mix(mix(u_tail, u_head, clamp(x / max(v, 0.001), 0.0, 1.0)), vec3(1.0), cap);
+    vec3 c = mix(u_tail, u_head, clamp(x / max(v, 0.001), 0.0, 1.0));${heat ? `
+    if (y > ${f(s.rows[s.heat])}) c = mix(heat(c, v), vec3(1.0), streak((x * ${f(s.w)} - abs(y - ${f(s.rows[s.heat] + s.bh / 2)}) * 1.2) / 60.0 - u_t) * u_full * 0.75);` : ''}
+    c = mix(c, vec3(1.0), cap);
     gl_FragColor = vec4(mix(vec3(0.55), c, on), mix(0.16, 1.0, on));
 }`;
 }
@@ -211,7 +243,7 @@ void main() {
 /**
  * The speed and the gear, from the two baked digit sheets. u_s[i] = (where it goes, where it is on the sheet,
  * width) for each of three speed digits, u_g the gear's. All whole pixels, so the digits stay sharp.
- * s / g: { x, y, h: the box in the layer; aw, ah: the sheet }.
+ * s / g: { y: where it starts in the layer; aw, ah: the sheet, a row of it }; the gear's has rows (scene.js sheet).
  */
 function digits(l, s, g) {
     return HEAD + `
@@ -231,7 +263,8 @@ void main() {
     }
     y = p.y - ${f(g.y)};
     if (y > 0.0 && y < ${f(g.ah)} && p.x >= u_g.x && p.x < u_g.x + u_g.z) {
-        float q = texture2D(u_gf, vec2((u_g.y + p.x - u_g.x) / ${f(g.aw)}, y / ${f(g.ah)})).r;
+        float row = floor(u_g.y / ${f(g.row)});
+        float q = texture2D(u_gf, vec2((u_g.y - row * ${f(g.row)} + p.x - u_g.x) / ${f(g.aw)}, (y + row * ${f(g.ah)}) / ${f(g.tall)})).r;
         c = mix(c, u_gc, step(a, q)); a = max(a, q);
     }
     gl_FragColor = vec4(c, a);

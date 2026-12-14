@@ -27,7 +27,7 @@ const hu = headUnit(process.argv[2], {
 hu.settings.onChange(() => send({ t: 'settings', values: hu.settings.values }));
 
 const raw = { rpm: (v) => v / 0.25, speed: (v) => v / 0.015625, g: (v) => (v * 9.80665 + 65) / 0.002, temp: (v) => v + 48, torque: (v) => (v + 1023.5) / 0.5 };
-let mode = 'demo', v = {}, drive = null, dash = null;
+let mode = 'demo', v = {}, drive = null, dash = null, moved = false;
 const UNITS = ['intake', 'timing', 'rail', 'throttle', 'volts', 'b48', 'b48a'];       // control-unit reads: no diagnostics here, so straight into the feed
 const CDS = 'de.bmw.infotainment.vehicle.CDS', FES = 'de.bmw.infotainment.drivingexcitement.FES', TPMS = 'de.bmw.infotainment.vehicle.TPMS';
 setInterval(() => { if (drive !== null) hu.feed(FES, 'statusFESVehicleDynamicSwitchHMI', { actualValueModeDrivingExperience: drive }); }, 500);
@@ -40,8 +40,9 @@ setInterval(() => {
     hu.feed('de.bmw.infotainment.vehicle.CDS2', 'statusLongitudinalAccelerationMassCenter', { longitudinalAccelerationCentreOfGravity: r(raw.g(n('gLong', 0))) });
     hu.feed('de.bmw.infotainment.vehicle.CDS2', 'statusLateralAccelerationMassCenter', { lateralAccelerationCentreOfGravity: r(raw.g(n('gLat', 0))) });
     hu.feed(CDS, 'statusEngineTemperature', { temperatureEngineDrive: r(raw.temp(n('coolant', 90))), temperatureEngineOilDrive: r(raw.temp(n('oil', 100))) });
-    hu.feed('de.bmw.infrastructure.VehicleInformation', 'statusGearboxDrive', { statusActualGearDrive: gear > 0 ? 'G' + gear : gear < 0 ? 'R' : 'N_OR_P', statusActualStageDrive: gear > 0 ? 'D' : gear < 0 ? 'R' : 'P' });
+    hu.feed('de.bmw.infrastructure.VehicleInformation', 'statusGearboxDrive', { statusActualGearDrive: gear > 0 ? 'G' + gear : gear < 0 ? 'R' : 'N_OR_P', statusActualStageDrive: v.stage || (gear > 0 ? 'D' : gear < 0 ? 'R' : 'P') });
     hu.feed(FES, 'statusActualValueTorque2', { actualValueTorqueCrankshaft: r(raw.torque(n('torque', 0))) });
+    if (!moved) { moved = true; hu.feed(FES, 'statusSwitchDriveDynamicSport2', { displayBoostPressure: 1 }); }      // the app takes it only once it has moved
     hu.feed(FES, 'statusSwitchDriveDynamicSport2', { displayBoostPressure: v.boost === null ? 255 : r(n('boost', 0) * 100) });
     hu.feed('de.bmw.infotainment.KombiIF', 'statusRangeTankStatus', { fluidLevelFuelTank: r(n('fuelL', 38)), range: r(n('range', 452)) });
     hu.feed('de.bmw.infrastructure.EnvironmentalInformation', 'ExteriorTemperature', { temperatureExterior: r((n('ambient', 21) + 40) * 2) });
@@ -50,8 +51,10 @@ setInterval(() => {
     hu.feed('de.bmw.infotainment.misc.MDrive', 'dataDisplayGearbox', { displayProgramGearbox: { S: 1, M: 2 }[v.program] || 0 });
     hu.feed('de.bmw.infotainment.vehicle.Vehicle', 'statusNewCurrentUnitsStatusExt', { unitOfMeasurementAirPressure: 1, unitOfMeasurementTemperature: 1 });
     hu.feed('de.bmw.infrastructure.analytics.BasicDataSet', 'basicDataSet', { valueTemperatureTransmissionOil: r(n('trans', 84)) + 48 + (Date.now() % 2000 < 60 ? 1 : 0) });
-    const p = r(n('tyreP', 2.4) * 10), t = r(n('tyreT', 41) + 40), P = {}, T = {};
-    ['FL', 'FR', 'RL', 'RR'].forEach((c, i) => { P['actualValuePressureTyre' + c + 'H'] = p + (i > 1 ? 2 : 0); T['actualValueTemperatureTyre' + c + 'H'] = t + i * 2; });
+    const p = r(n('tyreP', 2.4) * 10), each = v.tyres || {}, t = r(n('tyreT', 41) + 40), P = {}, T = {};
+    ['FL', 'FR', 'RL', 'RR'].forEach((c, i) => { P['actualValuePressureTyre' + c + 'H'] = each[c] ? r(each[c] * 10) : p + (i > 1 ? 2 : 0); T['actualValueTemperatureTyre' + c + 'H'] = t + i * 2; });
+    const aim = r(n('tyreTarget', 2.4) * 10);
+    hu.feed(TPMS, 'statusTargetTyrePressure', v.tyreTarget === null ? {} : { targetPressureTyreFLH: aim, targetPressureTyreFRH: aim, targetPressureTyreRLH: aim + 2, targetPressureTyreRRH: aim + 2 });
     hu.feed(TPMS, 'statusTyrePressure', P); hu.feed(TPMS, 'statusTyreTemperature', T);
 }, 33);
 

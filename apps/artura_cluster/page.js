@@ -7,6 +7,7 @@
  *   Gauges        what each slot shows, picked from every value with what the car says right now
  *   Colours       the colour scheme for a mode, and the brightness
  *   Engine        redline, shift lights, the ends of the scales
+ *   Warnings      when values turn yellow and red
  *   Settings      units, clock, speed of the updates, what the car's screen needs
  *
  * Drawn on the kit's canvas screen: every tap or controller press lands on a target (cv.target), the first one under
@@ -21,10 +22,11 @@ const tz = require('./tz');
 const W = 1600, H = 520, A = G.withAlpha;
 const X0 = 300, X1 = 1580, XW = X1 - X0;
 const C = { bg: '#050607', text: '#f1f3f5', dim: '#8f969e', label: '#767e87', line: '#ffffff16', on: '#ff8a1e', onHi: '#ffb065', off: '#c9ced4' };
-const TABS = [['setups', 'Setups'], ['modes', 'Drive modes'], ['gauges', 'Gauges'], ['colours', 'Colours'], ['engine', 'Engine'], ['settings', 'Settings']];
+const TABS = [['setups', 'Setups'], ['modes', 'Drive modes'], ['gauges', 'Gauges'], ['colours', 'Colours'], ['engine', 'Engine'], ['warnings', 'Warnings'], ['settings', 'Settings']];
 const MINE = ['my1', 'my2', 'my3'];
 const SLOT_NAMES = { bar1: 'Bar 1', bar2: 'Bar 2', bar3: 'Bar 3 (wide)', bar4: 'Bar 4 (wide)', read1: 'Readout left', read2: 'Readout right', list1: 'My list 1', list2: 'My list 2', list3: 'My list 3', list4: 'My list 4', list5: 'My list 5' };
-const ENGINE = ['redline', 'shiftBefore', 'shiftStyle', 'shiftRow', 'coldGuard', 'powerArc', 'engineKw', 'engineNm', 'boostMax', 'tankLitres', 'fuelRow'];
+const ENGINE = ['redline', 'shiftBefore', 'shiftStyle', 'shiftRow', 'coldGuard', 'powerArc', 'engineKw', 'engineNm', 'boostMax', 'boostFx', 'tankLitres', 'fuelRow'];
+const WARN = ['warnOil', 'warnCoolant', 'warnTrans', 'warnIntake', 'tyreFront', 'tyreRear'];
 const GENERAL = ['units', 'pressUnit', 'powerUnit', 'clock', 'timeZone', 'centre', 'rate', 'sweep', 'show48', 'gFlip', 'cameraNotch', 'keepStrip', 'autoStart', 'demo'];
 const hex = (c) => '#' + c.map((v) => (v < 16 ? '0' : '') + Math.round(v).toString(16)).join('');
 
@@ -60,8 +62,11 @@ class Page {
         if (s.type === 'bool') return v ? 'On' : 'Off';
         if (s.type === 'choice') { const o = s.options.find((x) => x[0] === v); return o ? o[1] : String(v); }
         if (k === 'timeZone') return tz.name(v);
+        if (k === 'boostMax' && !v) return 'Learns your engine' + (this.get(k) ? '' : ': ' + gauges.text('press', this.dash.feed.boostTop(), u).join(' '));
         const kind = { engineKw: 'power', engineNm: 'torque', boostMax: 'press' }[k];
         if (kind) return gauges.text(kind, v, u).join(' ');
+        if (/^warn/.test(k)) return gauges.text('temp', v, u).join(' ');
+        if (k === 'tyreFront' || k === 'tyreRear') return v ? gauges.text('press', v, u).join(' ') : 'What the car asks for';
         if (k === 'shiftBefore') return v ? v + ' rpm before' : 'At the redline';
         return v + (s.unit ? ' ' + s.unit : '');
     }
@@ -96,6 +101,7 @@ class Page {
         if (t === 'gauges') return styles.SLOTS.filter((k) => gauges.LIST[this.get(k)]).length + ' values picked';
         if (t === 'colours') return styles.SCHEMES[this.dash.colourOf(m)].name;
         if (t === 'engine') return this.get('redline') + ' rpm';
+        if (t === 'warnings') return 'Oil ' + this.words('warnOil', this.get('warnOil'));
         return this.words('units', this.get('units'));
     }
 
@@ -191,7 +197,7 @@ class Page {
             box(cv, gx, y, cw, ch, on);
             cv.text(g.name, gx + 18, y + ch / 2 + 7, 18, '#ffffff', { font: on ? 'bold' : 'label', literal: true });
             const none = r.state === 'none', wait = none && (g.need || []).length && !g.need.some((n) => feed.silent(n)) && Date.now() - this.askT < 15000;
-            cv.text(none ? (wait ? 'asking the car' : 'no data from the car') : r.text + (r.unit[0] === '°' || r.unit === '%' ? '' : ' ') + r.unit, gx + cw - 18, y + ch / 2 + 7, none ? 15 : 20, none ? C.label : r.state === 'hot' ? '#ff5a4a' : C.onHi,
+            cv.text(none ? (wait ? 'asking the car' : 'no data from the car') : r.text + (r.unit[0] === '°' || r.unit === '%' ? '' : ' ') + r.unit, gx + cw - 18, y + ch / 2 + 7, none ? 15 : 20, none ? C.label : r.state === 'hot' ? '#ff5a4a' : r.state === 'warn' ? '#ffd000' : r.state === 'cold' ? '#4fb4ff' : C.onHi,
                 { align: 'right', font: none ? 'label' : 'bold', literal: true });
             cv.target(gx, y, cw, ch, () => this.set(this.slot, id), 'value:' + id, 12);
         });
@@ -217,6 +223,17 @@ class Page {
 
     /* ---------- Engine, Settings ---------- */
     engineTab(cv, bottom) { this.rows(cv, bottom, ENGINE, "Your engine's data: it sets the ends of the scales and the shift lights"); }
+    warningsTab(cv, bottom) {
+        this.rows(cv, bottom, WARN, 'Blue while it warms up, yellow a little before the limit, red from it on');
+        const f = this.dash.feed, u = this.dash.units(), car = ['FL', 'RL'].map((c) => f.tyre('tgt', c)), say = (v) => gauges.text('press', v, u).join(' ');
+        const lines = [
+            car[0] === null && car[1] === null ? 'This car has not said which tyre pressures it wants. Until it does, or you pick your own, yellow is ' + say(2.1) + ' and red ' + say(1.9) + '.'
+                : 'The car asks for ' + say(car[0]) + ' in front and ' + say(car[1]) + ' behind.',
+            'Tyres: yellow from 7 % under the target or 15 % over it, red from 15 % under.',
+            'Temperatures: the car gives no limits. Oil and water: what B58 owners and tuners report. Transmission and intake: cautious guesses.',
+        ];
+        lines.forEach((s, i) => cv.text(s, X0 + 2, 318 + i * 28, 16, C.dim, { literal: true }));
+    }
     settingsTab(cv, bottom) { this.rows(cv, bottom, GENERAL, 'Settings'); }
     rows(cv, bottom, keys, title) {
         label(cv, X0, 70, title);

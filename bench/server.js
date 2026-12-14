@@ -112,9 +112,13 @@ const render = net.createServer((sock) => {
                 const keys = String(m.keys).trim().split(/\s+/).map((k) => { const i = k.indexOf(':'); return [Number(k.slice(0, i))].concat(k.slice(i + 1).split(',').map(Number)); });
                 const w = keys[0].length - 1;
                 if (m.property !== 'uniform' || !m.name || !(m.anim >= 1) || [1, 3, 4].indexOf(w) < 0 || keys.some((k, i) => k.length - 1 !== w || k.some((n) => !isFinite(n)) || (i && k[0] < keys[i - 1][0]))) return refuse('animate', m.ref, JSON.stringify(m));
-                x.anims[m.anim] = { name: m.name, keys, at: Date.now() };
+                x.anims[m.anim] = { name: m.name, keys, loop: m.loop === 1, at: Date.now() };
                 return send({ t: 'animate', ref: m.ref, anim: m.anim, a: x.anims[m.anim] });
             }
+            case 'stop':
+                if (!x || !x.anims) return refuse('stop', m.ref, 'no such layer');
+                delete x.anims[m.anim];
+                return send({ t: 'stop', ref: m.ref, anim: m.anim });
             case 'drop':
                 if (!x) return refuse('drop', m.ref, 'no such layer');
                 if (x.kind === 'asset' && Array.from(things.values()).some((l) => l.binds && Object.keys(l.binds).some((s) => l.binds[s] === m.ref))) return refuse('drop', m.ref, 'asset in use');

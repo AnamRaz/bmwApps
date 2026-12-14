@@ -27,12 +27,15 @@ Do this once, parked.
 1. **Settings, Time zone.** The car's clock runs on UTC, so the time is wrong until you pick your zone. Named zones handle
    daylight saving themselves.
 2. **Settings, Units**, plus Pressures and Power.
-3. **Engine:** Redline, Most power, Most torque, Boost scale and Fuel tank. The scales, the shift lights, the power bar and the
-   fuel percentage depend on them. The defaults are 7000 rpm, 280 kW (375 hp), 500 Nm (369 lb-ft), 1.6 bar (23 psi) and 59 L.
+3. **Engine:** Redline, Most power, Most torque and Fuel tank. The scales, the shift lights, the power bar and the
+   fuel percentage depend on them. The defaults are 7000 rpm, 280 kW (375 hp), 500 Nm (369 lb-ft) and 59 L.
+   Boost needs nothing: its scale learns your engine.
 4. **Gauges:** go through the values and see which ones your car provides. "no data from the car" means it doesn't answer that
    one; pick something else for that place.
-5. **Settings, 48 V battery:** turn it on if you have a mild hybrid.
-6. **Settings, Leave room for the driver camera:** turn it on if your cluster has the camera in the top middle.
+5. **Warnings:** check the temperature limits against your engine. Tyres follow the pressures the car asks for; pick your own if you
+   run others.
+6. **Settings, 48 V battery:** turn it on if you have a mild hybrid.
+7. **Settings, Leave room for the driver camera:** turn it on if your cluster has the camera in the top middle.
 
 ![The Engine page](images/page-engine.png)
 
@@ -54,6 +57,9 @@ Do this once, parked.
 | The clock is hours off | Set the time zone. |
 | Shift lights come too early or late | Set Redline and Shift point. Below 65 °C (149 °F) of oil the redline is lower on purpose; "Lower redline while the oil is cold" turns that off. |
 | Fuel percentage is wrong | Set Fuel tank to your tank's size. |
+| The boost bar never fills, or is always full | Set Most power to your engine's, then do one full-throttle run; or pick a number under Engine, Full boost. |
+| A temperature turns yellow in normal driving | Raise its limit on the Warnings page. |
+| The wrong letter next to the gear | It is what the car reports. If yours reports nothing, it stays on D. |
 | A gauge shows "--" | The car doesn't provide that value, or hasn't yet. Control units that don't answer are asked again after a minute, the 48 V battery after five. |
 | The G-force dot goes the wrong way | Settings, "Swap left and right in G-force". |
 | The status line says "calm" | Cluster Render dropped out twice within a minute, so the app slowed down until the next start. |

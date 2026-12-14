@@ -34,9 +34,18 @@ bool('shiftRow', 'Shift lights over the round dials too', DEF.shiftRow);
 bool('powerArc', 'Power arc under the dial', DEF.powerArc);
 num('engineKw', 'Most power', 'kW', range(80, 560, 10), 280);
 num('engineNm', 'Most torque', 'Nm', range(200, 1000, 25), 500);
-num('boostMax', 'Boost scale ends at', 'bar', range(0.8, 2.8, 0.2), 1.6);
+num('boostMax', 'Full boost', 'bar', [0].concat(range(0.6, 2.8, 0.1)), 0);      // 0: learnt from the car (feed.js boostTop)
+bool('boostFx', 'Full boost animation', true);
 choice('fuelRow', 'Fuel and range, bottom left', [['off', 'Off'], ['auto', 'Where not shown already'], ['on', 'Always']], 'auto');
 num('tankLitres', 'Fuel tank', 'L', range(35, 90, 1), 59);
+// the car says how warm things are, not how warm they may get. Oil and water: what B58 owners and tuners report;
+// transmission and intake: cautious guesses (docs/guide.md has the sources). The driver can change them; yellow starts a little before (gauges.js warn)
+num('warnOil', 'Engine oil: red from', '°C', range(110, 150, 5), 130);
+num('warnCoolant', 'Water: red from', '°C', [100, 105, 110, 113, 115, 117, 120, 125, 130], 117);
+num('warnTrans', 'Transmission oil: red from', '°C', range(100, 150, 5), 120);
+num('warnIntake', 'Intake air: red from', '°C', range(40, 90, 5), 65);
+num('tyreFront', 'Front tyres should have', 'bar', [0].concat(range(1.6, 3.6, 0.1)), 0);      // 0: what the car asks for
+num('tyreRear', 'Rear tyres should have', 'bar', [0].concat(range(1.6, 3.6, 0.1)), 0);
 num('timeZone', 'Time zone', '', [tz.AUTO].concat(Object.keys(tz.ZONES).map(Number), range(-720, 840, 60), [210, 270, 330, 345, 570]), tz.AUTO);
 
 module.exports = LIST;
