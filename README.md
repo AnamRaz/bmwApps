@@ -1,0 +1,92 @@
+# Artura Cluster
+
+An instrument cluster for BMW iDrive 7 cars, modelled on the McLaren Artura's display. Every drive mode has its own look,
+any gauge can show any of 37 values from the car, and one tap switches between whole setups.
+
+![Sport Plus: a rev strip and shift lights across the top, the gear in the middle, tyres on the left](docs/images/sport-plus.png)
+
+> **Not tested in a car yet.** Everything was checked on a PC, on the car's own Node version (8.16.2), with simulated
+> signals. Try it parked first, and see [what is not confirmed](#what-is-not-confirmed).
+
+**[Install](docs/install.md)** · **[Guide to every function](docs/guide.md)** · [Try it on a PC](#try-it-on-a-pc)
+
+## A look for every drive mode
+
+| Eco Pro | Comfort |
+| --- | --- |
+| ![Eco Pro: a broad teal band and big speed](docs/images/eco.png) | ![Comfort: a thin white ring and big speed](docs/images/comfort.png) |
+| **Sport** | **Sport Individual** |
+| ![Sport: a comet rev counter and a big orange gear](docs/images/sport.png) | ![Sport Individual: the race dash in M red with a G-force panel](docs/images/individual.png) |
+
+These are the defaults. Each mode can have any look, any of 12 colour schemes (three in BMW M colours) and any left panel,
+or keep BMW's own cluster.
+
+## One-tap setups
+
+| Track day | Canyon |
+| --- | --- |
+| ![Track day: oil, water, trans, boost, tyres and GT shift lights](docs/images/setup-track.png) | ![Canyon: G-force and temperatures around the Sport dial](docs/images/setup-canyon.png) |
+| **Drag** | **Engine watch** |
+| ![Drag: big speed, power, torque and boost with peaks](docs/images/setup-drag.png) | ![Engine watch: timing, rail pressure, throttle and volts](docs/images/setup-watch.png) |
+
+Plus Artura, Road trip and BMW orange. Change anything afterwards and keep it as one of three setups of your own.
+
+![The Setups page on the centre screen](docs/images/page-setups.png)
+
+## How it stays smooth
+
+- **The cluster moves the needles, not the app.** A new value goes out as one small message, "glide from where you are to
+  here", and the cluster plays it at its own frame rate. It is the method of
+  [bimmer-lab/apps#41](https://github.com/bimmer-lab/apps/pull/41).
+- **Little lag.** Values go out 30 times a second, each glide lasts only until the next one is due (30 to 160 ms), and there
+  is no extra filter on the revs.
+- **Little traffic.** On the bench, a hard demo drive took about 30 messages a second on average and 75 at most. A parked car
+  sends almost nothing. The artwork is sent once; only text that changes is redrawn.
+- **Fallbacks.** If Cluster Render drops out twice within a minute, the app slows to 20 updates a second. If it refuses
+  animations, the needles move in steps instead of stopping.
+
+## Try it on a PC
+
+```
+node bench/server.js        # then open http://localhost:8090
+node test/run.js            # 24 checks; run the bench once first, it builds the app
+```
+
+Needs Node and Python 3. The page shows the cluster, the drive modes, sliders for the car's values, and the settings page, which
+you can click. It restarts by itself when a file in `apps/` changes. `BENCH_NODE` runs the app on another Node version.
+
+**Never install the package the bench leaves in `dist/`**: it contains a placeholder instead of BMW's SDK. The Store builds the
+real one on the car.
+
+## What is not confirmed
+
+- **The app in a real cluster.** Positions follow the known limits: the hood's edge, the seat belt light and BMW's gear letter.
+- **The 48 V battery reading.** A car that doesn't answer shows "NO DATA".
+- **Transmission temperature** was read this way on a G22 with the 8-speed ZF; other gearboxes may not answer.
+- **M cars.** The drive mode comes from the M Drive engine setting, so Sport Individual never shows by itself.
+- **Left and right in the G-force panel** may be swapped; there is a switch for it.
+
+## Changing it
+
+[feed.js](apps/artura_cluster/feed.js) reads the car, [gauges.js](apps/artura_cluster/gauges.js) lists the values,
+[styles.js](apps/artura_cluster/styles.js) has the colours and setups, [scene.js](apps/artura_cluster/scene.js) and
+[shaders.js](apps/artura_cluster/shaders.js) draw the looks. [The guide](docs/guide.md#adding-a-value) says how to add a value.
+
+## Where the design comes from
+
+Drawn from scratch after photographs and descriptions of the Artura's display:
+[Goodwood](https://www.goodwood.com/grr/car-reviews/mclaren/artura/),
+[CarExpert](https://www.carexpert.com.au/car-reviews/2025-mclaren-artura-review-quick-drive),
+[Auto Express](https://www.autoexpress.co.uk/mclaren/artura/358208/mclaren-artura-review),
+[Jalopnik](https://jalopnik.com/hello-to-the-mclaren-arturas-alien-hand-pods-1846291547) and the
+[owner's manual](https://www.manualslib.com/manual/2798097/Mclaren-Artura.html).
+
+Built on [cauliflowermossgrape's App Kit](https://github.com/cauliflowermossgrape/idrive7-apps) and
+[robertnisipeanu's Cluster Render](https://github.com/robertnisipeanu/idrive-apps), with ideas from
+[bimmer-lab/apps](https://github.com/bimmer-lab/apps).
+
+A hobby project, not made, approved or sponsored by McLaren or BMW. It uses no logos or fonts of theirs.
+
+## Licence
+
+[MIT](LICENSE). Third-party parts: [NOTICE](apps/artura_cluster/NOTICE).

@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Artura Cluster bench</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; background: #17191c; color: #dfe3e8; font: 14px/1.4 "Segoe UI", system-ui, sans-serif; }
+  #cluster { position: relative; width: 100%; max-width: 1920px; margin: 0 auto; aspect-ratio: 8 / 3; background: #23262b; }
+  #cluster canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  #controls { max-width: 1920px; margin: 12px auto; padding: 0 16px; box-sizing: border-box; display: flex; flex-wrap: wrap; gap: 10px 22px; align-items: center; }
+  button { background: #2b2f35; color: inherit; border: 1px solid #454b54; border-radius: 6px; padding: 6px 12px; font: inherit; cursor: pointer; }
+  button[aria-pressed=true] { background: #ff8a1e; color: #160b02; border-color: #ff8a1e; }
+  button:focus-visible, input:focus-visible { outline: 2px solid #ffb065; outline-offset: 2px; }
+  label { display: inline-flex; gap: 8px; align-items: center; }
+  input[type=range] { width: 130px; accent-color: #ff8a1e; }
+  output { min-width: 44px; font-variant-numeric: tabular-nums; }
+  #screen { display: block; width: 100%; max-width: 1600px; margin: 0 auto; background: #000; cursor: pointer; }
+  pre { max-width: 1920px; margin: 12px auto; padding: 0 16px; box-sizing: border-box; height: 150px; overflow: auto; font: 12px/1.45 Consolas, monospace; color: #9aa3ad; }
+  .clean #controls, .clean #screen, .clean pre { display: none; }
+</style>
+</head>
+<body>
+<div id="cluster"><canvas id="gl" width="1920" height="720"></canvas><canvas id="over" width="1920" height="720"></canvas></div>
+<div id="controls">
+  <span id="modes" role="group" aria-label="Drive mode"></span>
+  <button id="manual" aria-pressed="false">Set values by hand</button>
+  <span id="sliders" hidden></span>
+  <label><input type="checkbox" id="car" checked> What the car hides</label>
+  <span id="info"></span>
+</div>
+<img id="screen" alt="The settings page on the centre screen: click it as you would tap it">
+<pre id="log" aria-label="Log"></pre>
+<script>
+'use strict';
+const $ = (id) => document.getElementById(id), q = new URLSearchParams(location.search);
+if (q.has('clean')) document.body.className = 'clean';
+const gl = $('gl').getContext('webgl', { premultipliedAlpha: false, alpha: false, preserveDrawingBuffer: true, antialias: false });
+const VS = 'attribute vec2 a; varying vec2 v_uv; uniform vec4 u_box; void main(){ v_uv = a; vec2 p = (u_box.xy + a * u_box.zw) / vec2(1920.0, 720.0); gl_Position = vec4(p.x * 2.0 - 1.0, 1.0 - p.y * 2.0, 0.0, 1.0); }';
+gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), gl.STATIC_DRAW);
+gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+let things = new Map(), skew = 0;
+const programs = new Map();
+function log(level, text) { const p = $('log'); p.append((level === 'info' ? '' : level.toUpperCase() + ' ') + text + '\n'); p.scrollTop = p.scrollHeight; }
+function program(fs) {
+  if (programs.has(fs)) return programs.get(fs);
+  const p = gl.createProgram();
+  for (const [type, src] of [[gl.VERTEX_SHADER, VS], [gl.FRAGMENT_SHADER, fs]]) {
+    const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) { const e = 'SHADER ' + gl.getShaderInfoLog(s); log('error', e); document.title = e; }
+    gl.attachShader(p, s);
+  }
+  gl.bindAttribLocation(p, 0, 'a'); gl.linkProgram(p);
+  const types = {}, n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
+  for (let i = 0; i < n; i++) { const u = gl.getActiveUniform(p, i); types[u.name.replace('[0]', '')] = { type: u.type, loc: gl.getUniformLocation(p, u.name) }; }
+  const out = { p, types }; programs.set(fs, out); return out;
+}
+function add(l) {
+  if (l.kind === 'asset') {
+    l.tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, l.tex);
+    for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+    l.fmt = l.format === 'r8' ? gl.LUMINANCE : gl.RGBA;
+    gl.texImage2D(gl.TEXTURE_2D, 0, l.fmt, l.w, l.h, 0, l.fmt, gl.UNSIGNED_BYTE, null);
+    pull(l);
+  }
+  things.set(l.ref, l);
+}
+async function pull(l) {
+  const r = await fetch('/px?ref=' + l.ref); if (!r.ok) return;
+  const b = new Uint8Array(await r.arrayBuffer());
+  if (b.length !== l.w * l.h * (l.fmt === gl.RGBA ? 4 : 1)) return;
+  gl.bindTexture(gl.TEXTURE_2D, l.tex); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, l.w, l.h, l.fmt, gl.UNSIGNED_BYTE, b); l.ready = true;
+}
+/** An animation's value now: straight lines between its keys, then the last. */
+function at(a) {
+  const t = Math.max(0, Date.now() + skew - a.at), k = a.keys; let i = 1;
+  if (t >= k[k.length - 1][0]) return k[k.length - 1].slice(1);
+  while (k[i][0] < t) i++;
+  const f = Math.max(0, (t - k[i - 1][0]) / (k[i][0] - k[i - 1][0] || 1));
+  return k[i].slice(1).map((v, j) => k[i - 1][j + 1] + (v - k[i - 1][j + 1]) * f);
+}
+function setU(u, v) {
+  if (!u) return;
+  if (u.type === gl.FLOAT) gl.uniform1fv(u.loc, v); else if (u.type === gl.FLOAT_VEC2) gl.uniform2fv(u.loc, v); else if (u.type === gl.FLOAT_VEC3) gl.uniform3fv(u.loc, v); else if (u.type === gl.FLOAT_VEC4) gl.uniform4fv(u.loc, v);
+}
+let frames = 0;
+function draw() {
+  gl.viewport(0, 0, 1920, 720); gl.clearColor(0.14, 0.15, 0.17, 1); gl.clear(gl.COLOR_BUFFER_BIT);
+  for (const l of [...things.values()].filter((x) => x.kind === 'effect').sort((a, b) => a.z - b.z || a.ref - b.ref)) {
+    const { p, types } = program(l.fs); gl.useProgram(p);
+    gl.uniform4f(gl.getUniformLocation(p, 'u_box'), l.x, l.y, l.w, l.h);
+    for (const n in types) if (types[n].type === gl.FLOAT || types[n].type === gl.FLOAT_VEC3 || types[n].type === gl.FLOAT_VEC4) if (n !== 'u_box' && !l.uniforms[n]) setU(types[n], new Float32Array(types[n].type === gl.FLOAT ? 1 : types[n].type === gl.FLOAT_VEC3 ? (n === 'u_s' ? 9 : 3) : 4));
+    for (const n in l.uniforms) setU(types[n], l.uniforms[n].v);
+    for (const a of Object.values(l.anims)) setU(types[a.name], at(a));
+    let unit = 0, ok = true;
+    for (const s in l.binds) { const t = things.get(l.binds[s]); if (!t || !t.ready) { ok = false; continue; } gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t.tex); if (types[s]) gl.uniform1i(types[s].loc, unit); unit++; }
+    if (ok) gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  }
+  frames++; requestAnimationFrame(draw);
+}
+const HOOD = [[0, 273], [100, 138], [200, 85], [300, 57], [400, 36], [500, 21], [600, 18], [700, 12], [800, 3], [900, 2], [1000, 1], [1100, 2], [1200, 5], [1300, 10], [1400, 19], [1500, 37], [1600, 67], [1700, 84], [1800, 128], [1900, 196], [1920, 240]];
+function car() {
+  const c = $('over').getContext('2d'); c.clearRect(0, 0, 1920, 720);
+  if (!$('car').checked) return;
+  c.fillStyle = '#3a3f46'; c.beginPath(); c.moveTo(0, 0); HOOD.forEach((p) => c.lineTo(p[0], p[1])); c.lineTo(1920, 0); c.fill();
+  c.strokeStyle = '#c33'; c.strokeRect(587, 663, 39, 37); c.fillStyle = '#ddd'; c.font = '600 40px "Segoe UI"'; c.textAlign = 'center'; c.fillText('D', 1420, 704);
+}
+const on = {
+  all: (m) => { skew = m.now - Date.now(); things = new Map(); m.list.forEach(add); $('info').textContent = m.status; },
+  reset: () => { things = new Map(); }, layer: (m) => add(m.l), drop: (m) => things.delete(m.ref),
+  bind: (m) => { const l = things.get(m.ref); if (l) l.binds[m.sampler] = m.asset; }, uniform: (m) => { const l = things.get(m.ref); if (l) l.uniforms[m.name] = m.u; },
+  animate: (m) => { const l = things.get(m.ref); if (l) l.anims[m.anim] = m.a; }, px: (m) => { const l = things.get(m.ref); if (l) pull(l); },
+  rect: (m) => { const l = things.get(m.ref); if (!l) return; const b = Uint8Array.from(atob(m.d), (c) => c.charCodeAt(0)); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, l.tex); gl.texSubImage2D(gl.TEXTURE_2D, 0, ...m.r, l.fmt, gl.UNSIGNED_BYTE, b); },
+  screen: (m) => { if (!q.has('clean')) $('screen').src = '/screen.png?' + m.n; }, status: (m) => { $('info').dataset.s = m.s; }, log: (m) => log(m.level, m.text),
+  stats: (m) => { $('info').textContent = ($('info').dataset.s || '') + '  ·  ' + m.stats.perSecond + ' messages a second, ' + (m.stats.bytesPerSecond / 1024).toFixed(1) + ' KB, ' + frames + ' frames a second'; frames = 0; },
+};
+new EventSource('/events').onmessage = (e) => { const m = JSON.parse(e.data); if (on[m.t]) on[m.t](m); };
+const post = (url, b) => fetch(url, { method: 'POST', body: JSON.stringify(b) });
+const modes = [[7, 'Eco Pro'], [4, 'Comfort'], [1, 'Sport'], [2, 'Sport Plus'], [3, 'Sport Individual']].map(([v, n]) => {
+  const b = document.createElement('button'); b.textContent = n; b.style.marginRight = '6px';
+  b.onclick = () => { post('/drive', { value: v }); modes.forEach((x) => x.setAttribute('aria-pressed', x === b)); }; $('modes').append(b); return b;
+});
+const values = { rpm: 3200, speed: 80, gear: 4, oil: 96, coolant: 90, trans: 84, boost: 0.6, torque: 260, gLat: 0.3, gLong: 0.1, tyreP: 2.4, tyreT: 41, fuelL: 38 }, limit = { rpm: 8000, speed: 260, gear: 8, oil: 150, coolant: 130, trans: 140, boost: 1.6, torque: 500, gLat: 1.2, gLong: 1.2, tyreP: 3.5, tyreT: 110, fuelL: 59 };
+let hand = false; const push = () => post('/signals', { mode: hand ? 'manual' : 'demo', values });
+for (const k in values) {
+  const l = document.createElement('label'), i = document.createElement('input'), o = document.createElement('output');
+  Object.assign(i, { type: 'range', min: k[0] === 'g' && k[1] === 'L' ? -1.2 : 0, max: limit[k], step: limit[k] > 50 ? 1 : k === 'gear' ? 1 : 0.05 }); i.value = values[k]; o.textContent = values[k];
+  i.oninput = () => { values[k] = Number(i.value); o.textContent = i.value; push(); }; l.append(k, i, o); $('sliders').append(l);
+}
+$('manual').onclick = () => { hand = !hand; $('manual').setAttribute('aria-pressed', hand); $('sliders').hidden = !hand; push(); };
+$('screen').onclick = (e) => { const r = e.target.getBoundingClientRect(); post('/tap', { x: (e.clientX - r.left) / r.width * 1600, y: (e.clientY - r.top) / r.height * 520 }); };
+$('car').checked = !q.has('nocar'); $('car').onchange = car; car(); draw();
+</script>
+</body>
+</html>

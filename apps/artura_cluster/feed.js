@@ -1,0 +1,280 @@
+'use strict';
+/**
+ * feed.js - what the car says, as plain metric numbers (null = not known).
+ *
+ *   const feed = new Feed(ctx, (key) => setting);
+ *   feed.onMode(fn)            // the drive mode changed
+ *   feed.need(['boost', ...])  // the control-unit reads worth making now (config.units "name"s)
+ *   feed.num('oil')            // a value by name (see num)
+ *   feed.mode                  // 'eco' | 'comfort' | 'sport' | 'plus' | 'individual' | null
+ *   feed.hold() / feed.drop()  // the car is switching on or off: make no layers / take them down
+ *
+ * Sources: the kit's Car (rpm, speed, temperatures, g, gear, torque over SOME/IP), BMW's own fields for fuel,
+ * tyres, outside temperature, boost and drive mode, and read-only control-unit reads (UDS 22 / OBD 01 through the
+ * kit's ReadOnlyDiag, which refuses everything else) for what SOME/IP lacks: app.json config.units.
+ * Plain Node 8 (the car runs 8.16.2). Signal handlers never throw.
+ */
+const Car = require('./kit/car');
+
+const isNum = (v) => typeof v === 'number' && isFinite(v);
+const CORNERS = ['FL', 'FR', 'RL', 'RR'];
+const FRESH_MS = 3000;
+// FES ActualValueModeDrivingExperience2 on the wire -> our mode (15..23: plug-in hybrids)
+const MODES = {
+    1: 'sport', 2: 'plus', 3: 'individual', 4: 'comfort', 5: 'comfort', 6: 'comfort', 7: 'eco', 8: 'eco', 9: 'eco', 10: 'comfort',
+    15: 'sport', 16: 'individual', 17: 'comfort', 18: 'eco', 19: 'comfort', 20: 'eco', 21: 'eco', 22: 'comfort', 23: 'plus', 28: 'sport',
+};
+
+/** The drive mode from FES, as a wire number or its enum name. */
+function modeOf(raw) {
+    const v = typeof raw === 'string' && /^\d+$/.test(raw.trim()) ? Number(raw.trim()) : raw;
+    if (typeof v === 'number') return MODES[v] || null;
+    const u = String(v || '').trim().toUpperCase().replace(/^PHEV_/, '');
+    if (/^SPORT/.test(u)) return /INDIVID/.test(u) ? 'individual' : /PLUS|EXPERT/.test(u) ? 'plus' : 'sport';
+    if (u === 'BOOST') return 'sport';
+    if (/^(ECO|EFFICIEN|ELECTRIC|HYBRID_ECO)/.test(u)) return 'eco';
+    if (/^(COMFORT|ADAPTIVE|HYBRID|BATTERYCONTROL)/.test(u)) return 'comfort';
+    return null;
+}
+/** An M car's engine mode (MDrive): 1 Efficient, 2 Sport, 3 Sport Plus. Its FES stays on Comfort. */
+function mModeOf(v) {
+    const raw = v && typeof v === 'object' ? v.controlDisplayEngineMode : v;
+    return { 1: 'comfort', 2: 'sport', 3: 'plus', KOMFORT: 'comfort', SPORT: 'sport', SPORT_PLUS: 'plus' }[typeof raw === 'string' ? raw.trim().toUpperCase() : raw] || null;
+}
+
+/** What the kit's simulated drive doesn't have. */
+const DEMO = {
+    boost: (d) => (d.throttle > 0.9 ? Math.min(1.25, 0.2 + d.rpm / 4200) : d.throttle > 0 ? 0.25 : 0.02),
+    load: (d) => Math.min(1, d.torque * d.rpm / 9549 / 400),
+    throttle: (d) => d.throttle * 100,
+    trans: (d) => d.oil * 0.85,
+    intake: () => 34, ambient: () => 21, range: () => 452, fuel: () => 62, b48: () => 78, b48a: (d) => (d.gLong < -0.2 ? -32 : 12),
+    timing: (d) => 8 + d.rpm / 500, rail: (d) => 60 + d.rpm / 40, volts: () => 14.2, baro: () => 101,
+};
+const DEMO_TYRES = { p: { FL: 2.4, FR: 2.4, RL: 2.6, RR: 2.5 }, t: { FL: 41, FR: 43, RL: 46, RR: 47 } };
+
+class Feed {
+    constructor(ctx, get) {
+        this.ctx = ctx; this.log = ctx.log; this.get = get;
+        this.cfg = ctx.spec.config || {};
+        this.mode = null; this.modeFns = []; this.stateFns = [];
+        this.v = {};                                   // name -> [value, when] for what isn't in Car
+        this.tyres = { p: {}, t: {} };
+        this.carUnits = {};
+        this.needs = [];
+        this.look = null;                              // { names, until }: reads the settings page wants for a moment
+        this.fesWorks = false; this.mCar = false; this.program = null;
+        this.state = undefined; this.stateKnown = null;
+        this.trip = { km: 0, ms: 0, at: 0 };
+        this.peak = {};
+        this.g = { lat: 0, long: 0 };
+        this.car = new Car(ctx, ['rpm', 'speed', 'temps', 'accel', 'gear', 'torque'], this._signals());
+        this.car.onSample((d, t) => this._sample(d, t), () => { this.resetTrip(); });
+        this._units();
+    }
+
+    put(name, value) { this.v[name] = [value, Date.now()]; }
+    /** A kept value not older than ms (default: any age). */
+    kept(name, ms) { const x = this.v[name]; return x && isNum(x[0]) && (!ms || Date.now() - x[1] < ms) ? x[0] : null; }
+
+    onMode(fn) { this.modeFns.push(fn); }
+    onState(fn) { this.stateFns.push(fn); }
+    _setMode(m, from) {
+        if (!m || m === this.mode) return;
+        this.mode = m;
+        this.log.info('drive mode: ' + m + ' (' + from + ')');
+        this.modeFns.forEach((fn) => fn(m));
+    }
+
+    _signals() {
+        const tyre = (kind, name, conv) => (v) => CORNERS.forEach((c) => { this.tyres[kind][c] = conv(v && v[name + c + 'H']); });
+        return {
+            'de.bmw.infrastructure.VehicleCondition': { VehicleCondition: (v) => this._vehicleState(v && v.statusConditionVehicle) },
+            'de.bmw.infotainment.KombiIF': {
+                statusRangeTankStatus: (v) => {
+                    const f = v && v.fluidLevelFuelTank, r = v && v.range;
+                    if (isNum(f) && f >= 0 && f < 255) this.put('fuelL', f);
+                    if (isNum(r) && r >= 0 && r < 4095) this.put('range', r);
+                },
+            },
+            // the car never notifies tyre values, so they are read every 10 s
+            'de.bmw.infotainment.vehicle.TPMS': {
+                $pollMs: 10000,
+                statusTyrePressure: tyre('p', 'actualValuePressureTyre', (x) => this._bar(x)),
+                statusTyreTemperature: tyre('t', 'actualValueTemperatureTyre', (x) => this._tyreC(x)),
+            },
+            'de.bmw.infotainment.vehicle.Vehicle': {
+                statusNewCurrentUnitsStatusExt: (v) => {
+                    const pick = (map, x) => map[x] || (typeof x === 'string' ? x : null);
+                    this.carUnits = {
+                        press: pick({ 1: 'BAR', 2: 'KPA', 3: 'PSI' }, v && v.unitOfMeasurementAirPressure),
+                        temp: pick({ 1: 'C', 2: 'F' }, v && v.unitOfMeasurementTemperature),
+                    };
+                },
+            },
+            'de.bmw.infrastructure.EnvironmentalInformation': {
+                ExteriorTemperature: (v) => { const t = v && v.temperatureExterior; if (isNum(t) && t !== 255) this.put('ambient', t * 0.5 - 40); },
+            },
+            'de.bmw.infrastructure.analytics.BasicDataSet': {
+                // some cars leave this at one number for ever, so it counts only once it has moved
+                basicDataSet: (v) => {
+                    const raw = v && v.valueTemperatureTransmissionOil;
+                    if (!isNum(raw) || raw === 255) return;
+                    if (this.bds === undefined) this.bds = raw;
+                    if (raw !== this.bds) { this.bds = null; this.put('transBds', raw - 48); }
+                },
+            },
+            'de.bmw.infotainment.misc.MDrive': {
+                controlDisplayMSystems: (v) => { const m = mModeOf(v); this.mCar = this.mCar || !!m; if (m && !this.fesWorks) this._setMode(m, 'M Drive'); },
+                dataDisplayGearbox: (v) => {
+                    const p = v && v.displayProgramGearbox;
+                    this.program = p === 1 || /^S_/.test(String(p)) ? 'S' : p === 2 || /^M_/.test(String(p)) ? 'M' : null;
+                },
+            },
+            'de.bmw.infotainment.drivingexcitement.FES': {
+                statusSwitchDriveDynamicSport2: (v) => { const b = v && v.displayBoostPressure; if (isNum(b) && b !== 255) this.put('boostFes', b * 0.01); },
+                statusVehicleDynamicEngine: (v) => { const p = v && v.displaySportEnginePower; if (isNum(p) && p >= 0 && p <= 150) this.put('powerPct', p); },
+                statusFESVehicleDynamicSwitchHMI: (v) => {
+                    const raw = v && v.actualValueModeDrivingExperience, m = modeOf(raw);
+                    if (!m) {
+                        if (raw !== this.oddMode) { this.oddMode = raw; this.log.info('drive mode not recognised: ' + JSON.stringify(raw)); }
+                        return;
+                    }
+                    if (m !== 'comfort') this.fesWorks = true;          // not an M car whose FES is stuck on Comfort
+                    if (this.mCar && !this.fesWorks) return;
+                    this._setMode(m, 'FES ' + raw);
+                },
+            },
+        };
+    }
+
+    /* ---------- tyres: 0.1 x the car's own pressure unit; its own degrees + 40 ---------- */
+    _bar(raw) {
+        if (!isNum(raw) || raw < 0 || raw >= 65532) return null;
+        const v = raw / 10, k = { BAR: 1, KPA: 0.01, PSI: 1 / 14.5038 }[this.carUnits.press];
+        if (k) return v * k;
+        return v >= 60 ? v / 100 : v >= 7 ? v / 14.5038 : v;          // unit not said: by size
+    }
+    _tyreC(raw) {
+        if (!isNum(raw) || raw < 0 || raw >= 65535) return null;
+        return this.carUnits.temp === 'F' ? (raw - 72) * 5 / 9 : raw - 40;
+    }
+
+    /* ---------- switching on and off ----------
+     * cluster-render turns itself off for good when the cluster goes away twice just after a layer was made, so no
+     * layer is made while the car switches on or off, and ours come down when it switches off (the guard in
+     * cauliflowermossgrape's Redline, MIT). A car that never sends the state is not held back. */
+    _vehicleState(raw) {
+        if (raw === undefined || raw === null) return;
+        const n = Car.conditionOf(raw), before = [this.hold(), this.drop()].join();
+        this.stateKnown = n !== undefined;
+        if (n !== undefined) this.state = n;
+        if ([this.hold(), this.drop()].join() === before) return;
+        this.log.info('vehicle state ' + raw);
+        this.stateFns.forEach((fn) => fn());
+    }
+    hold() { const s = this.state; return this.stateKnown === false || (isNum(s) && (s <= 5 || s === 8 || s === 12)); }
+    drop() { const s = this.state; return isNum(s) && (s <= 5 || s === 12); }
+
+    /* ---------- read-only control-unit reads: one at a time, only what is shown ---------- */
+    need(names) { this.needs = names; }
+    _units() {
+        const jobs = (this.cfg.units || []).map((u) => Object.assign({ next: 0, miss: 0 }, u));
+        this.jobs = jobs;
+        if (!jobs.length) return;
+        let rd = null, busy = false;
+        try {
+            const { ReadOnlyDiag } = require('./kit/readonly-diag');
+            const { DidReader } = require('./kit/dids');
+            const link = new ReadOnlyDiag(this.ctx.signals, this.log, { silentAfter: Infinity });
+            Promise.resolve().then(() => link.init()).catch((e) => this.log.info('control units not reachable: ' + (e && e.message || e)));
+            rd = new DidReader(link, { ecu: 18 });
+        } catch (e) { this.log.info('control units off: ' + (e && e.message || e)); return; }
+        this.unitTimer = setInterval(() => {
+            if (busy || this.demo()) return;
+            const now = Date.now();
+            // the one waiting longest goes first, so a fast one (boost) never starves the rest
+            const due = jobs.filter((j) => now >= j.next && (this.needs.indexOf(j.name) >= 0 || (this.look && now < this.look.until && this.look.names.indexOf(j.name) >= 0)) && !(j.unless && this.kept(j.unless, FRESH_MS) !== null));
+            const job = due.sort((a, b) => a.next - b.next)[0];
+            if (!job) return;
+            busy = true;
+            rd.value(job.name, job.from).then((v) => {
+                if (isNum(v)) {
+                    if (job.miss || !this.v[job.name]) this.log.info(job.name + ': ' + v.toFixed(2) + ' from control unit ' + job.from[0].ecu);
+                    this.put(job.name, v); job.miss = 0;
+                } else if (++job.miss === 3) this.log.info(job.name + ': this car gives no answer; asked again every ' + Math.round((job.retryMs || 60000) / 1000) + ' s');
+                job.next = Date.now() + (job.miss >= 3 ? job.retryMs || 60000 : job.everyMs);
+            }).catch((e) => {
+                job.next = Date.now() + (job.retryMs || 60000);
+                this.log.info(job.name + ': ' + (e && e.message || e));
+            }).then(() => { busy = false; });
+        }, 80);
+    }
+    /** Has this read failed often enough to say the car doesn't have it? */
+    silent(name) { const j = this.jobs.find((x) => x.name === name); return !!j && j.miss >= 3; }
+
+    /* ---------- samples: trip, peaks, smoothed g ---------- */
+    resetTrip() { this.trip = { km: 0, ms: 0, at: 0 }; this.peak = {}; }
+    _sample(d, t) {
+        const T = this.trip, dt = T.at ? Math.max(0, Math.min(1000, t - T.at)) : 0;
+        T.at = t;
+        if (isNum(d.speed) && d.speed > 1) { T.km += d.speed * dt / 3600000; T.ms += dt; }
+        const k = Math.min(1, dt / 120);
+        if (isNum(d.gLat)) this.g.lat += (d.gLat - this.g.lat) * k;
+        if (isNum(d.gLong)) this.g.long += (d.gLong - this.g.long) * k;
+        const top = (n, v) => { if (isNum(v) && !(this.peak[n] >= v)) this.peak[n] = v; };
+        top('torque', d.torque); top('power', this.num('power')); top('boost', this.num('boost'));
+        top('lat', Math.abs(this.g.lat)); top('accel', Math.max(0, this.g.long)); top('brake', Math.max(0, -this.g.long)); top('speed', d.speed);
+    }
+
+    demo() { return !!this.car.data().demo; }
+
+    /** A value by name, metric, or null. */
+    num(name) {
+        const d = this.car.data(), ok = (v) => (isNum(v) ? v : null);
+        if (d.demo && DEMO[name]) return DEMO[name](d);
+        const corner = /^tyre([PT])(FL|FR|RL|RR)$/.exec(name);
+        if (corner) return this.tyre(corner[1].toLowerCase(), corner[2]);
+        switch (name) {
+            case 'rpm': case 'speed': case 'oil': case 'coolant': case 'torque': return ok(d[name]);
+            case 'power': return isNum(d.torque) && isNum(d.rpm) ? d.torque * d.rpm / 9549 : null;          // kW at the crank
+            case 'load': {                                                                                // 0..1 of the engine's most
+                const p = this.kept('powerPct', FRESH_MS), w = p === null ? this.num('power') : null;
+                return p !== null ? p / 100 : w === null ? null : w / this.get('engineKw');
+            }
+            case 'boost': {
+                const b = this.kept('boostFes', FRESH_MS);
+                if (b !== null) return b;
+                const a = this.kept('boostAbs', FRESH_MS), o = this.kept('baro');
+                return a === null ? null : (a - (o === null ? 101.3 : o)) / 100;
+            }
+            case 'trans': { const t = this.kept('trans', 30000); return t !== null ? t : this.kept('transBds'); }
+            case 'intake': return this.kept('intake', 20000);
+            case 'timing': case 'rail': case 'throttle': return this.kept(name, 5000);
+            case 'volts': case 'b48': case 'b48a': return this.kept(name, 60000);
+            case 'fuel': { const l = this.kept('fuelL'); return l === null ? null : Math.min(100, l / this.get('tankLitres') * 100); }
+            case 'tyreLow': { const p = CORNERS.map((c) => this.tyre('p', c)).filter(isNum); return p.length ? Math.min.apply(null, p) : null; }
+            case 'tyreHot': { const t = CORNERS.map((c) => this.tyre('t', c)).filter(isNum); return t.length ? Math.max.apply(null, t) : null; }
+            case 'gLat': return Math.abs(this.g.lat);
+            case 'gLong': return this.g.long;
+            case 'peakPower': return ok(this.peak.power);
+            case 'peakTorque': return ok(this.peak.torque);
+            case 'peakBoost': return ok(this.peak.boost);
+            case 'peakSpeed': return ok(this.peak.speed);
+            case 'peakG': return ok(this.peak.lat);
+            case 'tripKm': return this.trip.km;
+            case 'tripMin': return this.trip.ms / 60000;
+            case 'tripAvg': return this.trip.ms > 5000 ? this.trip.km / (this.trip.ms / 3600000) : null;
+            default: return this.kept(name);
+        }
+    }
+    tyre(kind, c) {
+        const v = (this.demo() ? DEMO_TYRES : this.tyres)[kind][c];
+        return isNum(v) ? v : null;
+    }
+}
+
+Feed.CORNERS = CORNERS;
+Feed.modeOf = modeOf;
+Feed.mModeOf = mModeOf;
+module.exports = Feed;

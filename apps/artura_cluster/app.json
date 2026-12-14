@@ -1,0 +1,505 @@
+{
+  "id": "artura_cluster",
+  "title": "Artura Cluster",
+  "description": "A McLaren Artura style instrument cluster with a look for every drive mode: Electric for Eco Pro, calm for Comfort, a comet dial for Sport, and an M-coloured race dash with shift lights for Sport Plus and Individual. Pick your gauges from 37 values, colours and one-tap setups. Needs Cluster Render.",
+  "version": "0.1.0",
+  "vendor": "custom",
+  "loggingId": "OAC2",
+  "autostart": true,
+  "iconGlyph": "ART",
+  "signals": {
+    "de.bmw.infotainment.vehicle.CDS": {
+      "statusEngineSpeed2": "rs",
+      "statusEngineTemperature": "rs"
+    },
+    "de.bmw.infotainment.vehicle.CDS2": {
+      "statusLongitudinalAccelerationMassCenter": "rs",
+      "statusLateralAccelerationMassCenter": "rs"
+    },
+    "de.bmw.infotainment.vehicle.Vehicle2": {
+      "statusCarSpeed2": "rs"
+    },
+    "de.bmw.infotainment.drivingexcitement.FES": {
+      "statusSwitchDriveDynamicSport2": "rs",
+      "statusActualValueTorque2": "rs",
+      "statusFESVehicleDynamicSwitchHMI": "rs",
+      "statusVehicleDynamicEngine": "rs"
+    },
+    "de.bmw.infrastructure.VehicleInformation": {
+      "statusGearboxDrive": "s",
+      "DataPowerTrain2": "s"
+    },
+    "com.harman.infotainment.systemfunctions.tasu.tasu.InternalTasu": {
+      "_instances": "SystemFunctionsInternalTasuInst1",
+      "_methods": [
+        "sendTasuRequest"
+      ],
+      "_broadcasts": [
+        "sendTasuResponse"
+      ]
+    },
+    "de.bmw.infotainment.KombiIF": {
+      "statusRangeTankStatus": "rs"
+    },
+    "de.bmw.infotainment.vehicle.Vehicle": {
+      "statusNewCurrentUnitsStatusExt": "rs",
+      "_optional": "the car's own pressure and temperature units, for the tyres"
+    },
+    "de.bmw.infotainment.misc.MDrive": {
+      "dataDisplayGearbox": "s",
+      "controlDisplayMSystems": "rs",
+      "_optional": "S or M next to the gear, and an M car's drive mode"
+    },
+    "de.bmw.infotainment.vehicle.TPMS": {
+      "statusTyrePressure": "rs",
+      "statusTyreTemperature": "rs",
+      "_optional": "tyre pressures and temperatures"
+    },
+    "de.bmw.infrastructure.EnvironmentalInformation": {
+      "ExteriorTemperature": "s"
+    },
+    "de.bmw.infrastructure.VehicleCondition": {
+      "VehicleCondition": "s",
+      "_optional": "the car switching on and off: no new layer while it does"
+    },
+    "de.bmw.infrastructure.analytics.BasicDataSet": {
+      "basicDataSet": "s",
+      "_optional": "transmission temperature when the gearbox unit doesn't answer"
+    }
+  },
+  "screens": [
+    {
+      "name": "MAIN",
+      "kind": "canvas",
+      "title": "Artura Cluster",
+      "buttons": [
+        [
+          "BTN_SETTINGS",
+          "All settings"
+        ]
+      ]
+    }
+  ],
+  "settings": [
+    {
+      "key": "coldGuard",
+      "label": "Lower redline while the oil is cold",
+      "type": "bool",
+      "default": true
+    },
+    {
+      "key": "units",
+      "label": "Units",
+      "type": "choice",
+      "default": "us",
+      "options": [
+        [
+          "us",
+          "US (mph, °F, lb-ft)"
+        ],
+        [
+          "uk",
+          "UK (mph, °C, Nm)"
+        ],
+        [
+          "metric",
+          "Metric (km/h, °C, Nm)"
+        ]
+      ]
+    },
+    {
+      "key": "pressUnit",
+      "label": "Pressures",
+      "type": "choice",
+      "default": "psi",
+      "options": [
+        [
+          "psi",
+          "psi"
+        ],
+        [
+          "bar",
+          "bar"
+        ]
+      ]
+    },
+    {
+      "key": "powerUnit",
+      "label": "Power",
+      "type": "choice",
+      "default": "hp",
+      "options": [
+        [
+          "hp",
+          "hp"
+        ],
+        [
+          "ps",
+          "PS"
+        ],
+        [
+          "kw",
+          "kW"
+        ]
+      ]
+    },
+    {
+      "key": "clock",
+      "label": "Clock",
+      "type": "choice",
+      "default": "12h",
+      "options": [
+        [
+          "12h",
+          "12-hour"
+        ],
+        [
+          "24h",
+          "24-hour"
+        ]
+      ]
+    },
+    {
+      "key": "rate",
+      "label": "Updates a second",
+      "type": "choice",
+      "default": 30,
+      "options": [
+        [
+          30,
+          "30 (fast)"
+        ],
+        [
+          25,
+          "25"
+        ],
+        [
+          20,
+          "20 (least load)"
+        ]
+      ]
+    },
+    {
+      "key": "sweep",
+      "label": "Needle sweep at the start",
+      "type": "bool",
+      "default": true
+    },
+    {
+      "key": "show48",
+      "label": "48 V battery (mild hybrids)",
+      "type": "bool",
+      "default": false
+    },
+    {
+      "key": "gFlip",
+      "label": "Swap left and right in G-force",
+      "type": "bool",
+      "default": false
+    },
+    {
+      "key": "cameraNotch",
+      "label": "Leave room for the driver camera",
+      "type": "bool",
+      "default": false
+    },
+    {
+      "key": "keepStrip",
+      "label": "Leave BMW's bottom strip clear",
+      "type": "bool",
+      "default": false
+    },
+    {
+      "key": "autoStart",
+      "label": "Start with the car",
+      "type": "bool",
+      "default": true
+    },
+    {
+      "key": "demo",
+      "label": "Demo data",
+      "type": "choice",
+      "default": "auto",
+      "options": [
+        [
+          "auto",
+          "Until the car sends data"
+        ],
+        [
+          "on",
+          "On"
+        ],
+        [
+          "off",
+          "Off"
+        ]
+      ]
+    }
+  ],
+  "config": {
+    "socketPath": "/dev/shm/cluster-render/render.sock",
+    "_units": "Control-unit reads (UDS 22 or OBD 01, read only), made only while something shows the value. name: what feed.js keeps it under; from: candidates tried in order, the first plausible one wins; unless: not asked while that signal is fresh. Sources: boost, baro and intake from cauliflowermossgrape car_vitals (MIT) and cruzen991/Cluster (MIT); trans DID 6000 read on a G22 (ZF 8HP); b48 is MESSWERTE_BATT48 from eDrive (MIT), not yet confirmed on a car; timing, rail, throttle and volts are the OBD-II standard PIDs.",
+    "units": [
+      {
+        "name": "boostAbs",
+        "unless": "boostFes",
+        "everyMs": 120,
+        "retryMs": 60000,
+        "from": [
+          {
+            "ecu": 18,
+            "did": "F470",
+            "bytes": 2,
+            "at": 3,
+            "factor": 0.03125,
+            "min": 20,
+            "max": 600
+          },
+          {
+            "ecu": 18,
+            "did": "F487",
+            "bytes": 2,
+            "at": 1,
+            "factor": 0.03125,
+            "min": 20,
+            "max": 600
+          },
+          {
+            "ecu": 18,
+            "did": "F40B",
+            "bytes": 1,
+            "at": 0,
+            "min": 20,
+            "max": 255
+          },
+          {
+            "ecu": 18,
+            "obd": "0B",
+            "bytes": 1,
+            "at": 0,
+            "min": 20,
+            "max": 255
+          }
+        ]
+      },
+      {
+        "name": "baro",
+        "everyMs": 60000,
+        "retryMs": 60000,
+        "from": [
+          {
+            "ecu": 18,
+            "did": "F433",
+            "bytes": 1,
+            "at": 0,
+            "min": 50,
+            "max": 115
+          },
+          {
+            "ecu": 18,
+            "obd": "33",
+            "bytes": 1,
+            "at": 0,
+            "min": 50,
+            "max": 115
+          }
+        ]
+      },
+      {
+        "name": "intake",
+        "everyMs": 2000,
+        "retryMs": 60000,
+        "from": [
+          {
+            "ecu": 18,
+            "did": "F40F",
+            "bytes": 1,
+            "at": 0,
+            "offset": -40,
+            "min": -35,
+            "max": 150
+          },
+          {
+            "ecu": 18,
+            "did": "F477",
+            "bytes": 1,
+            "at": 1,
+            "offset": -40,
+            "min": -35,
+            "max": 150
+          },
+          {
+            "ecu": 18,
+            "obd": "0F",
+            "bytes": 1,
+            "at": 0,
+            "offset": -40,
+            "min": -35,
+            "max": 150
+          }
+        ]
+      },
+      {
+        "name": "trans",
+        "everyMs": 5000,
+        "retryMs": 60000,
+        "from": [
+          {
+            "ecu": 24,
+            "did": "6000",
+            "bytes": 1,
+            "at": 0,
+            "offset": -40,
+            "min": -40,
+            "max": 160
+          },
+          {
+            "ecu": 24,
+            "did": "DA12",
+            "bytes": 1,
+            "at": 0,
+            "offset": -48,
+            "min": -40,
+            "max": 160
+          }
+        ]
+      },
+      {
+        "name": "timing",
+        "everyMs": 400,
+        "retryMs": 60000,
+        "from": [
+          {
+            "ecu": 18,
+            "did": "F40E",
+            "bytes": 1,
+            "at": 0,
+            "factor": 0.5,
+            "offset": -64,
+            "min": -64,
+            "max": 64
+          },
+          {
+            "ecu": 18,
+            "obd": "0E",
+            "bytes": 1,
+            "at": 0,
+            "factor": 0.5,
+            "offset": -64,
+            "min": -64,
+            "max": 64
+          }
+        ]
+      },
+      {
+        "name": "rail",
+        "everyMs": 400,
+        "retryMs": 60000,
+        "from": [
+          {
+            "ecu": 18,
+            "did": "F423",
+            "bytes": 2,
+            "at": 0,
+            "factor": 0.1,
+            "min": 0,
+            "max": 500
+          },
+          {
+            "ecu": 18,
+            "obd": "23",
+            "bytes": 2,
+            "at": 0,
+            "factor": 0.1,
+            "min": 0,
+            "max": 500
+          }
+        ]
+      },
+      {
+        "name": "throttle",
+        "everyMs": 300,
+        "retryMs": 60000,
+        "from": [
+          {
+            "ecu": 18,
+            "did": "F411",
+            "bytes": 1,
+            "at": 0,
+            "factor": 0.392157,
+            "min": 0,
+            "max": 100
+          },
+          {
+            "ecu": 18,
+            "obd": "11",
+            "bytes": 1,
+            "at": 0,
+            "factor": 0.392157,
+            "min": 0,
+            "max": 100
+          }
+        ]
+      },
+      {
+        "name": "volts",
+        "everyMs": 5000,
+        "retryMs": 60000,
+        "from": [
+          {
+            "ecu": 18,
+            "did": "F442",
+            "bytes": 2,
+            "at": 0,
+            "factor": 0.001,
+            "min": 8,
+            "max": 18
+          },
+          {
+            "ecu": 18,
+            "obd": "42",
+            "bytes": 2,
+            "at": 0,
+            "factor": 0.001,
+            "min": 8,
+            "max": 18
+          }
+        ]
+      },
+      {
+        "name": "b48",
+        "everyMs": 5000,
+        "retryMs": 300000,
+        "from": [
+          {
+            "ecu": 2,
+            "did": "AA56",
+            "bytes": 1,
+            "at": 14,
+            "min": 0,
+            "max": 100,
+            "timeoutMs": 1500
+          }
+        ]
+      },
+      {
+        "name": "b48a",
+        "everyMs": 5000,
+        "retryMs": 300000,
+        "from": [
+          {
+            "ecu": 2,
+            "did": "AA56",
+            "bytes": 2,
+            "at": 2,
+            "factor": 0.1,
+            "signed": true,
+            "min": -1000,
+            "max": 1000,
+            "timeoutMs": 1500
+          }
+        ]
+      }
+    ]
+  }
+}
