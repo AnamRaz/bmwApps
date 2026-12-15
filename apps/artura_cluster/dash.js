@@ -127,9 +127,23 @@ class Dash {
         return this.feed.mode || 'comfort';
     }
     /** Shows a drive mode's look for a while, from the settings page. */
-    show(mode, ms) { this.preview = { mode, until: time() + (ms || 15000) }; this.guard('preview', () => this.refresh()); }
+    show(mode, ms, night) { this.preview = { mode, night: !!night, until: time() + (ms || 15000) }; this.guard('preview', () => this.refresh()); }
     lookOf(mode) { return this.get(styles.key('look', mode)); }
-    colourOf(mode) { const c = this.get(styles.key('colour', mode)); return c === 'own' ? styles.OWN[this.lookOf(mode)] || 'amber' : c; }
+    /** Night: the car's light sensor says so, or the settings page shows the colours for it. */
+    dark() { return this.feed.night || !!(this.preview && this.preview.night && time() < this.preview.until); }
+    /** The colours a mode shows now: its own, or after dark the ones for the dark, if any are picked. */
+    /** Whether the gauges take the colour set's colour: the after-dark switch while a colour set of its own is on for the dark. */
+    tintOf(day) {
+        const n = this.get(styles.NIGHT);
+        return !!(!day && n !== 'day' && styles.SCHEMES[n] && this.dark() ? this.get('tintNight') : this.get('tint'));
+    }
+
+    colourOf(mode, day) {
+        const n = this.get(styles.NIGHT);
+        if (!day && n !== 'day' && styles.SCHEMES[n] && this.dark()) return n;
+        const c = this.get(styles.key('colour', mode));
+        return c === 'own' || !styles.SCHEMES[c] ? styles.OWN[this.lookOf(mode)] || 'amber' : c;
+    }
 
     /**
      * The redline now: 2000 rpm lower up to 25 °C oil, as on the Artura, then it climbs in steps of 250 and is all there once
@@ -157,7 +171,7 @@ class Dash {
         if (f.hold()) { this.status(); return; }
         if (!f.mode && this.get('follow') === 'auto' && !this.preview && time() - this.t0 < KNOWN_MODE_LATE && !f.demo()) { this.status(); return; }
         const red = this.redline(), s = this.shown, bright = this.bright();
-        if (s && s.mode === mode && s.look === look && s.red === red && s.bright === bright) return;
+        if (s && s.mode === mode && s.look === look && s.red === red && s.bright === bright && s.colour === this.colourOf(mode) && s.tint === this.tintOf()) return;
         this.build(mode, look, red);
     }
 
@@ -192,7 +206,7 @@ class Dash {
     }
 
     build(mode, look, red) {
-        const t0 = time(), c = this.client, colour = this.colourOf(mode), bright = this.bright(), sc = styles.scheme(look, colour, bright);
+        const t0 = time(), c = this.client, colour = this.colourOf(mode), bright = this.bright(), tint = this.tintOf(), sc = styles.scheme(look, colour, bright, tint);
         this.art.clear(0, 0, scene.W, scene.H);
         const zones = this.zones(red), s = scene.build(this.art, {
             look, mode, feed: this.feed, get: (k) => this.get(k), units: this.units(), scheme: sc, zones, max: this.scaleMax(),
@@ -229,7 +243,7 @@ class Dash {
         Object.keys(this.live).forEach((n) => { if (!this.kept[n]) { c.drop(this.live[n].ref); delete this.live[n]; } });
 
         const first = !this.swept && !this.shown;
-        this.shown = { mode, look, colour, scheme: sc, sc: s, red, bright, text: '' };
+        this.shown = { mode, look, colour, tint, scheme: sc, sc: s, red, bright, text: '' };
         this.indicate();
         const panel = this.get(styles.key('panel', mode)), ids = [].concat(s.bars ? s.bars.ids : [], ['read1', 'read2'].map((k) => this.get(k)), s.left && s.left.ids ? ['boost'] : [],
             panel === 'list' ? styles.SLOTS.slice(6).map((k) => this.get(k)) : []);
@@ -363,7 +377,7 @@ class Dash {
         const slowTurn = this.n % Math.max(1, Math.round(100 / this.step)) === 0;       // about 10 times a second
         const late = now - (this.tickAt || now);
         this.tickAt = now; this.count.ticks++; this.count.late = Math.max(this.count.late, late);
-        const load = this.get('powerArc') ? Math.max(0, Math.min(1, f.num('load') || 0)) : 0;
+        const load = this.get('powerArc') || this.get('centre') === 'power' ? Math.max(0, Math.min(1, f.num('load') || 0)) : 0;
         this.revs();
         if (slowTurn && sc.dial && !(this.sweeping > now)) this.slide('dial', [0, Math.round(load * 100) / 100, 0], 0.004);
 

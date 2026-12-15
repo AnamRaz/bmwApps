@@ -184,8 +184,23 @@ The peaks also start again when the app restarts. They are not saved.
 
 ![The Colours page](images/page-colours.png)
 
-Twelve schemes, separately for each drive mode. **Match the look** uses each look's own. **M Tricolour**, **M Competition** and **M Performance** are
-the BMW M ones. **Use these colours in every mode** copies the choice.
+22 colour sets, chosen separately for each drive mode: tap a mode at the top, then a set. **Match the look** uses each look's own.
+**M Tricolour**, **M Competition** and **M Performance** are the BMW M ones; **BMW orange** is the orange of older BMW clusters, and
+**Night red** and **Night green** keep everything dim and in one colour, for night driving. **Use in every mode** copies the choice
+to all five modes.
+
+![Synthwave with Colour the gauges too: purple bars and frame lines, cyan numbers](images/colour-gauges.png)
+
+**Colour the gauges too** puts the set's own palette on the gauges, the way BMW orange has it: the numbers, the bars
+and the frame lines each take another of its colours, from its shift lights, gear and stripe. In **Synthwave** purple
+bars and lines with cyan numbers, in **Le Mans** Gulf-blue bars with orange numbers, in **Red** red bars, white numbers
+and green lines, in **M Tricolour** light-blue numbers, dark-blue bars and red lines. Teal, Arctic and Black & gold have
+only one colour of their own, so they get a second that suits them. Every set changes with the switch. The warning
+colours stay as they are, and a gauge colour that would come too close to one is made lighter.
+
+**After dark** picks one set that takes over in every mode while the car's light sensor says it is dark, with its own
+**Colour the gauges too**. **Same as by day** keeps each mode's own colours at night. A tap on a set shows it on the cluster
+for 15 seconds, also by day.
 
 **Brightness** dims everything. **Brightness in the dark** (70 %) takes over when the car switches to night, on top of the car's own dimming;
 100 % leaves it all to the car. The turn signals stay at full colour.
@@ -243,7 +258,7 @@ along when you change a red limit. These colours don't replace BMW's warnings.
 | --- | --- |
 | Units, Pressures, Power | US, UK or metric; psi or bar; hp, PS or kW. |
 | Clock, Time zone | 12 or 24 hours. The car's clock runs on UTC, so pick your zone. |
-| Big number in the middle | Speed, gear, or as the look has it. |
+| The middle | **Big speed**, **Big gear**, or as the look has it. **Power meter**: a round gauge of the engine's load around the speed. **Shift focus**: a very large gear with the shift lights over it. **Minimal**: the speed and the gear with nothing around them: no frame lines, drive mode name or gearbox programme. The gauges on the sides stay. |
 | Rev needle | How the needle follows the revs. **Quick** has the least delay, **Smooth** is the calmest, **Balanced** is in between. It changes at once, so you can compare them with the engine running. |
 | Updates a second | 30 is the default, and the most the cluster takes. Choose fewer if it ever flickers or drops out. The rev counter moves at every frame of the display either way. |
 | Needle sweep at the start | The needle runs to the end and back once when the car starts. |

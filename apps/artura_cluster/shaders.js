@@ -63,6 +63,30 @@ float revs() {
 }
 `;
 
+/**
+ * The power meter in the middle (scene.js, centre 'power'): an arc of 220 degrees open at the bottom, u_val.x = 0..1 of the
+ * engine's most power. s: { w, h, cx, cy, r }. Nothing is worked out away from the ring.
+ */
+function meter(s) {
+    return HEAD + `
+uniform vec3 u_val;
+uniform vec3 u_tail;
+uniform vec3 u_head;
+const float R = ${f(s.r)}, PX = ${f(s.r * 220 * Math.PI / 180)};
+void main() {
+    vec2 p = v_uv * vec2(${f(s.w)}, ${f(s.h)}) - vec2(${f(s.cx)}, ${f(s.cy)});
+    float d = abs(length(p) - R);
+    if (d > 9.0) { gl_FragColor = vec4(0.0); return; }
+    float a = (degrees(atan(p.x, -p.y)) + 110.0) / 220.0, v = u_val.x;
+    float inside = clamp(a * PX + 0.5, 0.0, 1.0) * clamp((1.0 - a) * PX + 0.5, 0.0, 1.0);
+    float band = 1.0 - smoothstep(4.0, 5.5, d);
+    float lit = clamp((v - a) * PX + 0.5, 0.0, 1.0);
+    float tip = (1.0 - smoothstep(1.5, 3.0, abs(a - v) * PX)) * step(0.004, v) * (1.0 - smoothstep(7.0, 9.0, d));
+    vec3 c = mix(mix(u_tail, u_head, clamp(a / max(v, 0.001), 0.0, 1.0)), vec3(1.0), tip);
+    gl_FragColor = vec4(mix(vec3(0.55), c, max(lit, tip)), inside * max(band * mix(0.16, 1.0, lit), tip));
+}`;
+}
+
 /** Black behind everything, with a window (x0, y0, x1, y1 in pixels) BMW's own gear letter shows through. */
 function backdrop(w, h, hole) {
     return HEAD + `
@@ -329,4 +353,4 @@ void main() {
 }`;
 }
 
-module.exports = { ART, backdrop, dial, strip, lamps, bars, rows, ball, turn, digits };
+module.exports = { ART, backdrop, dial, strip, lamps, bars, rows, ball, turn, digits, meter };

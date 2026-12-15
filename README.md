@@ -5,9 +5,9 @@ any gauge can show any of 37 values from the car, and one tap switches between w
 
 ![Sport Plus: a rev strip and shift lights across the top, the gear in the middle, tyres on the left](docs/images/sport-plus.png)
 
-> **Barely tested in a car.** 0.3.0 was tried in one: it runs, and what went wrong there is fixed in 0.4.0, which was only
-> checked on a PC, on the car's own Node version (8.16.2), with simulated signals. Try it parked first, and see
-> [what is not confirmed](#what-is-not-confirmed).
+> **Tested in one car so far.** 0.4.1 was driven and works. What 0.5.0 adds (colour sets, colours after dark, three
+> new middles) was only checked on a PC, on the car's own Node version (8.16.2), with simulated signals. Try it parked
+> first, and see [what is not confirmed](#what-is-not-confirmed).
 
 **[Install](docs/install.md)** · **[Guide to every function](docs/guide.md)** · [Try it on a PC](#try-it-on-a-pc)
 
@@ -19,8 +19,8 @@ any gauge can show any of 37 values from the car, and one tap switches between w
 | **Sport** | **Sport Individual** |
 | ![Sport: a comet rev counter and a big orange gear](docs/images/sport.png) | ![Sport Individual: the race dash in M red with a G-force panel](docs/images/individual.png) |
 
-These are the defaults. Each mode can have any look, any of 12 colour schemes (three in BMW M colours) and any left panel,
-or keep BMW's own cluster.
+These are the defaults. Each mode can have any look, any of 22 colour sets (three in BMW M colours) and any left panel,
+or keep BMW's own cluster. One set can take over after dark, and a switch gives the gauges the set's colours too.
 
 ## One-tap setups
 
@@ -85,8 +85,7 @@ real one on the car.
 
 ## What is not confirmed
 
-- **How calm the rev needle of 0.4.1 is in a car.** 0.4.0 was driven: quick, but the needle twitched under hard acceleration. The
-  change since then is tuned on a PC, with the revs read off a video of that car.
+- **The colours after dark** switch with the car's light sensor, the same signal as the night dimming, which is not confirmed either.
 - **How many frames a second the cluster draws.** In that video it looks like about 25 for the needle. No app can be smoother than that.
 - **Turn signals and night dimming** use the signals the car sends to its own systems. BMW's own arrows should stay visible
   [on top of the dash](docs/guide.md#turn-signals), as they do with other cluster apps.

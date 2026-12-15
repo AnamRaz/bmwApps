@@ -22,12 +22,15 @@ styles.MODES.forEach((m) => {
     add('colour', 'colours', [['own', 'Match the look']].concat(pairs(styles.SCHEMES, 'name')));
     add('panel', 'left panel', pairs(styles.PANELS));
 });
+choice(styles.NIGHT, 'Colours after dark', [['day', 'Same as by day']].concat(pairs(styles.SCHEMES, 'name')), 'day');
 const values = [['off', 'Empty']].concat(pairs(gauges.LIST, 'name'));
 styles.SLOTS.forEach((k) => choice(k, k, values, DEF[k]));
-choice('centre', 'Big number in the middle', [['look', 'As the look has it'], ['speed', 'Speed'], ['gear', 'Gear']], DEF.centre);
+choice('centre', 'The middle', [['look', 'As the look has it'], ['speed', 'Big speed'], ['gear', 'Big gear'], ['power', 'Power meter'], ['shift', 'Shift focus'], ['minimal', 'Minimal']], DEF.centre);
 choice('needle', 'Rev needle', [['quick', 'Quick'], ['balanced', 'Balanced'], ['smooth', 'Smooth']], 'balanced');      // glide.js FEEL
 num('bright', 'Brightness', '%', [100, 85, 70, 55, 40], 100);
 num('brightNight', 'Brightness in the dark', '%', [100, 85, 70, 55, 40], 70);      // when the car's light sensor says night; the turn signals stay at full
+bool('tint', 'Colour the gauges too', false);      // numbers, bars and lines in the colour set's main colour
+bool('tintNight', 'Colour the gauges too after dark', false);
 bool('turnArrows', 'Turn signals next to the rev counter', true);
 
 num('redline', 'Redline', 'rpm', range(4000, 8500, 250), 7000);

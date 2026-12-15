@@ -120,7 +120,7 @@ class Page {
         const n = 4, gap = 14, w = (XW - gap * (n - 1)) / n, h = Math.floor((bottom - 84 - 2 * gap) / 3 - 2);
         styles.SETUPS.forEach((s, i) => {
             const x = X0 + (i % n) * (w + gap), y = 84 + Math.floor(i / n) * (h + gap), on = this.same(s.set);
-            const look = s.set.lookPlus, sc = styles.scheme(look, s.set.colourPlus);
+            const look = s.set.lookPlus, sc = styles.scheme(look, s.set.colourPlus, 100, this.get('tint'));
             box(cv, x, y, w, h, on);
             mini(cv, x + 62, y + h / 2 - 2, 44, look, sc, s.set.centre);
             cv.text(s.name, x + 126, y + 36, 21, '#ffffff', { font: 'bold', literal: true });
@@ -132,7 +132,7 @@ class Page {
         MINE.forEach((key, i) => {
             const x = X0 + i * (k + gap), m = this.mine(key), on = this.same(m);
             box(cv, x, y, k, h, on);
-            if (m) mini(cv, x + 62, y + h / 2 - 2, 44, m.lookPlus, styles.scheme(m.lookPlus, m.colourPlus), m.centre);
+            if (m) mini(cv, x + 62, y + h / 2 - 2, 44, m.lookPlus, styles.scheme(m.lookPlus, m.colourPlus, 100, this.get('tint')), m.centre);
             cv.text('My setup ' + (i + 1), x + (m ? 126 : 22), y + 36, 21, '#ffffff', { font: 'bold', literal: true });
             cv.text(m ? (on ? 'In use' : 'Tap to use') : 'Empty', x + (m ? 126 : 22), y + 60, 15, on ? C.onHi : C.dim, { literal: true });
             // before the card: the first target under the finger wins
@@ -157,7 +157,7 @@ class Page {
         const gap = 12, w = (XW - gap * 4) / 5, y = 82, h = bottom - y - 62, now = this.dash.mode();
         label(cv, X0, 70, 'Tap a dial to see it on the cluster for 15 seconds');
         styles.MODES.forEach((m, i) => {
-            const x = X0 + i * (w + gap), look = this.dash.lookOf(m), sc = styles.scheme(look, this.dash.colourOf(m));
+            const x = X0 + i * (w + gap), look = this.dash.lookOf(m), sc = styles.scheme(look, this.dash.colourOf(m, true), 100, this.get('tint'));
             box(cv, x, y, w, h, m === now);
             cv.text(styles.MODE_NAMES[m], x + w / 2, y + 30, 19, '#ffffff', { align: 'center', font: 'bold', literal: true });
             mini(cv, x + w / 2, y + 96, 52, look, sc, this.get('centre'));
@@ -222,21 +222,28 @@ class Page {
 
     /* ---------- Colours ---------- */
     coloursTab(cv, bottom) {
-        const mode = this.mode || this.dash.mode(), k = styles.key('colour', mode), v = this.get(k), look = this.dash.lookOf(mode);
+        // a drive mode's colours, or with "After dark" the ones that take over at night in every mode
+        const night = this.mode === 'night', mode = night || !this.mode ? this.dash.mode() : this.mode, look = this.dash.lookOf(mode);
+        const k = night ? styles.NIGHT : styles.key('colour', mode), v = this.get(k), show = () => this.dash.show(mode, 15000, night);
         let cx = X0;
-        styles.MODES.forEach((m) => { cx += chip(cv, cx, 52, styles.MODE_NAMES[m], m === mode, () => { this.mode = m; this.dash.show(m); this.kick(); }, 'cmode:' + m) + 10; });
-        const ids = ['own'].concat(Object.keys(styles.SCHEMES)), n = 5, gap = 12, w = (XW - gap * (n - 1)) / n, h = Math.floor((bottom - 102 - 58 - 2 * gap) / 3);
+        styles.MODES.forEach((m) => { cx += chip(cv, cx, 52, styles.MODE_NAMES[m], !night && m === mode, () => { this.mode = m; this.dash.show(m); this.kick(); }, 'cmode:' + m) + 10; });
+        chip(cv, cx + 20, 52, 'After dark', night, () => { this.mode = 'night'; this.dash.show(this.dash.mode(), 15000, true); this.kick(); }, 'cmode:night');
+        const ids = [night ? 'day' : 'own'].concat(Object.keys(styles.SCHEMES)), n = 6, gap = 10, w = (XW - gap * (n - 1)) / n, h = Math.floor((bottom - 102 - 58 - 3 * gap) / 4);
         ids.forEach((id, i) => {
-            const x = X0 + (i % n) * (w + gap), y = 102 + Math.floor(i / n) * (h + gap), sc = styles.scheme(look, id), on = v === id;
+            const x = X0 + (i % n) * (w + gap), y = 102 + Math.floor(i / n) * (h + gap), on = v === id;
+            const sc = id === 'day' ? styles.scheme(look, this.dash.colourOf(mode, true), 100, this.get('tint')) : styles.scheme(look, id, 100, this.get(night ? 'tintNight' : 'tint'));
             box(cv, x, y, w, h, on);
-            mini(cv, x + 50, y + h / 2 + 4, Math.min(36, h / 2 - 10), look === 'off' ? 'sport' : look, sc, this.get('centre'));
-            cv.text(id === 'own' ? 'Match the look' : sc.name, x + 100, y + h / 2 + 1, 17, '#ffffff', { font: 'bold', literal: true });
-            [sc.head, sc.gear].concat(sc.lights).forEach((c, j) => cv.circle(x + 107 + j * 20, y + h / 2 + 19, 6, hex(c)));
-            cv.target(x, y, w, h, () => { this.set(k, id); this.dash.show(mode); }, 'scheme:' + id, 14);
+            mini(cv, x + 36, y + h / 2 + 3, Math.min(25, h / 2 - 12), look === 'off' ? 'sport' : look, sc, this.get('centre'));
+            cv.text(id === 'own' ? 'Match the look' : id === 'day' ? 'Same as by day' : sc.name, x + 70, y + h / 2 - 2, 15, '#ffffff', { font: 'bold', literal: true });
+            [sc.head, sc.gear].concat(sc.lights).forEach((c, j) => cv.circle(x + 75 + j * 15, y + h / 2 + 16, 4.5, hex(c)));
+            cv.target(x, y, w, h, () => { this.set(k, id); show(); }, 'scheme:' + id, 14);
         });
-        this.row(cv, X0, bottom - 50, 410, 'bright');
-        this.row(cv, X0 + 424, bottom - 50, 450, 'brightNight');
-        button(cv, X1 - 330, bottom - 46, 330, 42, 'Use these colours in every mode', () => { const o = {}; styles.MODES.forEach((m) => { o[styles.key('colour', m)] = v; }); this.dash.apply(o); this.kick(); }, 'scheme:all');
+        // the bottom row: brightness by day and in the dark, the gauges in the set's colour, and every mode at once
+        this.row(cv, X0, bottom - 50, 290, 'bright');
+        this.row(cv, X0 + 302, bottom - 50, 320, 'brightNight');
+        if (!night || v !== 'day') this.row(cv, X0 + 634, bottom - 50, 320, night ? 'tintNight' : 'tint', 'Colour the gauges too');
+        if (night) wrap(cv, 'In every drive mode while the car\'s light sensor says it is dark.', X1 - 300, bottom - 38, 300, 16, 20, C.dim);
+        else button(cv, X1 - 300, bottom - 46, 300, 42, 'Use in every mode', () => { const o = {}; styles.MODES.forEach((m) => { o[styles.key('colour', m)] = v; }); this.dash.apply(o); this.kick(); }, 'scheme:all');
     }
 
     /* ---------- Engine, Settings ---------- */
@@ -334,7 +341,7 @@ function wrap(cv, s, x, y, w, size, lead, c) {
 function mini(cv, x, y, r, look, sc, centre) {
     const head = hex(sc.head), tail = hex(sc.tail);
     if (look === 'off') { cv.strokeRoundRect(x - r, y - r * 0.6, 2 * r, r * 1.2, 6, 1.5, '#ffffff40'); cv.text('BMW', x, y + 5, 14, C.dim, { align: 'center', font: 'bold', literal: true }); return; }
-    const gear = centre === 'gear' || (centre !== 'speed' && (look === 'sport' || look === 'track'));
+    const gear = centre === 'gear' || centre === 'shift' || ((!centre || centre === 'look') && (look === 'sport' || look === 'track'));
     if (look === 'track') {
         const n = 9, bw = 2.3 * r / n;
         for (let i = 0; i < n; i++) cv.fillRect(x - 1.15 * r + i * bw, y - r * 0.85, bw - 2, 5, hex(sc.lights[Math.floor(i / 3)]));

@@ -156,6 +156,10 @@ const tests = {
             assert.strictEqual(s.dash.shown.look, l); assert(s.cr.list('effect').length <= 10, l + ' ' + p);
         })));
         Object.keys(styles.SCHEMES).forEach((c) => s.dash.apply({ colourIndividual: c }));
+        ['look', 'speed', 'gear', 'power', 'shift', 'minimal'].forEach((centre) => Object.keys(styles.LOOKS).filter((l) => l !== 'off').forEach((l) => [false, true].forEach((cam) => {
+            s.dash.apply({ lookIndividual: l, panelIndividual: 'bars', cameraNotch: cam, centre });
+            assert.strictEqual(s.dash.shown.look, l); assert(s.cr.list('effect').length <= 10, centre + ' ' + l);
+        })));
         Object.keys(gauges.LIST).forEach((id) => s.dash.apply({ bar1: id, bar4: id, read1: id, list5: id, panelIndividual: 'list' }));
         s.dash.apply({ bar1: 'off', bar2: 'off', bar3: 'off', bar4: 'off', read1: 'off', read2: 'off', list1: 'off' });
         assert(!s.dash.live.bars);
@@ -416,7 +420,13 @@ const tests = {
     },
     'fine tyres never look like a warning, in any colour scheme': async () => {
         const far = (a, b) => Math.sqrt(a.reduce((n, v, i) => n + (v - b[i]) * (v - b[i]), 0));
-        Object.keys(styles.SCHEMES).forEach((c) => { const x = styles.scheme('track', c, 100); [['text', 'hot'], ['text', 'warn'], ['warn', 'hot'], ['bar', 'hot'], ['bar', 'warn'], ['cold', 'text'], ['cold', 'bar']].forEach((p) => assert(far(x[p[0]], x[p[1]]) > 60, c + ': ' + p + ' ' + Math.round(far(x[p[0]], x[p[1]])))); });
+        Object.keys(styles.SCHEMES).forEach((c) => [false, true].forEach((tint) => { const x = styles.scheme('track', c, 100, tint); c += tint ? ' tinted' : ''; [['text', 'hot'], ['text', 'warn'], ['warn', 'hot'], ['bar', 'hot'], ['bar', 'warn'], ['cold', 'text'], ['cold', 'bar']].forEach((p) => assert(far(x[p[0]], x[p[1]]) > 60, c + ': ' + p + ' ' + Math.round(far(x[p[0]], x[p[1]])))); }));
+        // the gauges take the set's palette in every set: numbers and bars in two colours you can tell apart
+        Object.keys(styles.SCHEMES).forEach((c) => {
+            const on = styles.scheme('sport', c, 100, true), off = styles.scheme('sport', c, 100);
+            assert(['text', 'bar', 'speed', 'line'].some((n) => on[n].join() !== off[n].join()), c + ' changes');
+            if (c !== 'mono') assert(far(on.text, on.bar) > 60, c + ': numbers and bars alike');
+        });
     },
     'Sport Individual shows whenever the car says so, on an M car too': async () => {
         for (const v of [3, '3', 'SPORT_INDIVIDUAL', 16, 'PHEV_SPORT_INDIVIDUAL', { name: 'SPORT_INDIVIDUAL', value: 3 }]) {
@@ -528,6 +538,22 @@ const tests = {
         const V = 'de.bmw.infotainment.vehicle.Vehicle', s = dash({ sweep: false }), say = (x) => s.feed(V, 'statusDayNightChangeOver', { dayNightChangeOver: x }), head = () => s.cr.of[s.dash.live.dial.ref + 'u_head'][0];
         drive(s, 1); const day = head(); say('NACHT'); assert(Math.abs(head() / day - 0.7) < 0.01); say(0); say(3); assert(head() < day, 'no news'); say(1); assert.strictEqual(head(), day);
         s.dash.apply({ brightNight: 100 }); say(2); assert.strictEqual(head(), day); s.dash.apply({ bright: 55, brightNight: 85 }); assert(Math.abs(head() / day - 0.55) < 0.01, 'never brighter than by day'); clean(s);
+    },
+    'after dark its own colours take over, and the gauges take the colour as set': async () => {
+        const V = 'de.bmw.infotainment.vehicle.Vehicle', s = dash({ sweep: false, colourSport: 'teal' }), say = (x) => s.feed(V, 'statusDayNightChangeOver', { dayNightChangeOver: x });
+        const now = () => [s.dash.shown.colour, s.dash.shown.tint].join(' ');
+        drive(s, 1); assert.strictEqual(now(), 'teal false');
+        s.dash.apply({ colourNight: 'nightred' }); assert.strictEqual(now(), 'teal false', 'by day');
+        say(2); assert.strictEqual(now(), 'nightred false'); say(1); assert.strictEqual(now(), 'teal false');
+        s.dash.apply({ tint: true }); assert.strictEqual(now(), 'teal true');
+        say(2); assert.strictEqual(now(), 'nightred false', 'the after-dark switch'); s.dash.apply({ tintNight: true }); assert.strictEqual(now(), 'nightred true');
+        s.dash.apply({ colourNight: 'day', tintNight: false }); assert.strictEqual(now(), 'teal true', 'the same as by day');
+        s.dash.apply({ colourNight: 'nonsense' }); assert.strictEqual(now(), 'teal true');
+        s.dash.show('sport', 15000, false); say(1); s.dash.apply({ colourNight: 'lime' }); s.dash.show('sport', 15000, true); assert.strictEqual(now(), 'lime false', 'a look at it by day');
+        clean(s);
+    },
+    'every digit sheet the cluster takes is a whole number of 4-byte lines': async () => {
+        ['speedL', 'speedS', 'gearL', 'gearS', 'gearXL'].forEach((k) => { const x = scene.sheet(k); assert(x.w % 4 === 0 && x.w <= 2048 && x.px.length === x.w * x.tall, k); });
     },
     'the set speed finds its unit by itself': async () => {
         const s = dash({ units: 'us' }), f = s.dash.feed, hold = (state, set, kmh, n) => { f._cruise({ state, set }, true); for (let i = 0; i < (n || 150); i++) f._cruiseUnit(kmh); };

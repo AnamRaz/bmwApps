@@ -99,18 +99,29 @@ function layText(name, str, cx, n) {
 function build(art, o) {
     const look = o.look, get = o.get, feed = o.feed, u = o.units, track = look === 'track';
     const camera = get('cameraNotch') === true, strip = get('keepStrip') !== true;       // strip: the bottom 60 px are ours
-    const bigGear = get('centre') === 'gear' || (get('centre') !== 'speed' && (look === 'sport' || track));
+    // the middle: 'look' (Sport and Track the gear, else the speed), 'speed', 'gear', 'power' (a meter round the speed),
+    // 'shift' (the gear as big as it gets, big shift lights) or 'minimal' (the speed and the gear, nothing more)
+    const centre = get('centre') || 'look', huge = centre === 'shift', meter = centre === 'power', minimal = centre === 'minimal';
+    const bigGear = centre === 'gear' || huge || (centre === 'look' && (look === 'sport' || track));
     const cells = [], out = { cells };
     const label = (s, x, y, opt) => art.text('xs', s, x, y, PAL.DIM, Object.assign({ align: 'center', spacing: 1 }, opt));
     const cell = (id, x, y, w, h, ms, key, draw) => cells.push({ id, x: Math.round(x), y: Math.round(y), w: Math.round(w), h: Math.round(h), ms, key, draw });
+    const keyOf = (id) => () => { const r = read(id, feed, get, u); return r.text + r.state; };
+    const value = (id, x, y, a, f, align) => {
+        const r = read(id, feed, get, u), pal = tone(r.state);
+        const wu = r.unit ? textWidth('sm', r.unit) + (r.unit[0] === '°' || r.unit === '%' ? 2 : 6) : 0, wv = textWidth(f, r.text);
+        const at = align === 'right' ? x - wu - wv : align === 'left' ? x : x - (wu + wv) / 2;
+        a.text(f, r.text, at, y, pal);
+        if (r.unit) a.text('sm', r.unit, at + wv + (wu - textWidth('sm', r.unit)), y, PAL.DIM);
+    };
 
     /* ---------- the frame ---------- */
     const top = track && !camera ? 172 : 140;
     const L = [[140, top], [582, top], [624, top + 26]], LB = [[246, 621], [596, 621], [630, 592]];
     [L, LB, mirror(L), mirror(LB)].forEach((p) => art.path(p, FRAME, PAL.LINE));
     const up = [[762, 225], [804, 253], [1116, 253], [1158, 225]], low = [[762, 502], [804, 474], [1116, 474], [1158, 502]];
-    if (!track) art.path(up, FRAME, PAL.LINE);
-    art.path(low, FRAME, PAL.LINE);
+    if (!track && !minimal && !meter) art.path(up, FRAME, PAL.LINE);
+    if (!minimal && !huge) art.path(low, FRAME, PAL.LINE);
 
     /* ---------- the rev counter ---------- */
     const steps = Math.round(o.max / 1000), from = (at, z) => at >= z - 1e-6;
@@ -125,10 +136,10 @@ function build(art, o) {
             if (major) art.text(camera ? 'md' : 'lg', i / 2, x, y0 + h + (camera ? 38 : 46), pal, { align: 'center' });
         }
         if (!camera) label('RPM x1000', CX, 178);
-        if (get('shiftStyle') !== 'off') out.lamps = { x: x0, y: y0 - (camera ? 26 : 32), w, h: camera ? 18 : 22 };
-        out.pow = get('powerArc') && strip ? { x: 780, y: 672, w: 360, h: 6, fs: shaders.rows({ w: 360, h: 6, rows: [0], bh: 6 }) } : null;
+        if (get('shiftStyle') !== 'off') out.lamps = huge && !camera ? { x: x0, y: y0 - 36, w, h: 32 } : { x: x0, y: y0 - (camera ? 26 : 32), w, h: camera ? 18 : 22 };
+        out.pow = get('powerArc') && strip && !meter ? { x: 780, y: 672, w: 360, h: 6, fs: shaders.rows({ w: 360, h: 6, rows: [0], bh: 6 }) } : null;
     } else {
-        const arc = get('powerArc') && strip;
+        const arc = get('powerArc') && strip && !meter;
         out.dial = { x: CX - 326, y: CY - 318, w: 652, h: 648, fs: shaders.dial({ w: 652, h: 648, cx: 326, cy: 318, r: R, look, arc }) };
         for (let i = 0; i <= steps; i++) {
             const a = 225 + 270 * i / steps, in_ = zone(i / steps), pal = in_ === null ? PAL.TEXT : in_;
@@ -148,7 +159,7 @@ function build(art, o) {
             }
         }
         label('RPM x1000', CX, look === 'sport' ? 158 : 152);
-        if (get('shiftRow') && get('shiftStyle') !== 'off' && !camera) out.lamps = { x: 690, y: 20, w: 540, h: 20 };
+        if ((get('shiftRow') || huge) && get('shiftStyle') !== 'off' && !camera) out.lamps = huge ? { x: 660, y: 16, w: 600, h: 32 } : { x: 690, y: 20, w: 540, h: 20 };
         if (arc) label('POWER', CX, 668);
     }
     if (out.lamps) out.lamps.fs = shaders.lamps({ w: out.lamps.w, h: out.lamps.h, n: LAMPS, gap: track ? 8 : 6, style: get('shiftStyle') });
@@ -161,30 +172,40 @@ function build(art, o) {
 
     /* ---------- the middle: the drive mode, the gear and the speed ---------- */
     const my = track ? (camera ? 248 : 226) : 206;
-    cell('mode', 800, my - 20, 320, 44, 250, () => String(o.mode), (a) => {
+    if (!minimal) cell('mode', 800, my - 20, 320, 44, 250, () => String(o.mode), (a) => {
         const name = { eco: 'ECO PRO', comfort: 'COMFORT', sport: 'SPORT', plus: 'SPORT PLUS', individual: 'SPORT INDIVIDUAL' }[o.mode] || '';
         const stripe = o.scheme.stripe, w = textWidth('md', name, 2);
         a.text('md', name, CX + (stripe ? 20 : 0), my, PAL.TEXT, { align: 'center', spacing: 2 });
         // three slanted bars in the M colours
         if (stripe) stripe.map((n) => PAL[n]).forEach((c, i) => { const x = CX - w / 2 - 28 + i * 11; a.poly([[x + 6, my - 20], [x + 14, my - 20], [x + 8, my], [x, my]], c); });
     });
-    const dy = track ? 4 : 0, gearY = (bigGear ? 448 : 560) + dy, speedY = (bigGear ? 580 : 424) + dy;
-    const sf = bigGear ? 'speedS' : 'speedL', gf = bigGear ? 'gearL' : 'gearS', ss = sheet(sf), gs = sheet(gf);
+    const dy = track ? 4 : 0, gearY = (huge ? 496 : bigGear ? 448 : 560) + dy, speedY = (huge ? 590 : bigGear ? 580 : 424) + dy;
+    const sf = bigGear ? 'speedS' : 'speedL', gf = huge ? 'gearXL' : bigGear ? 'gearL' : 'gearS', ss = sheet(sf), gs = sheet(gf);
     const D = { x: 760, y: 244, w: 400, h: 352 };
     out.digits = {
         x: D.x, y: D.y, w: D.w, h: D.h, speedFont: sf, gearFont: gf,
-        speedX: CX - D.x, gearX: CX - D.x - (bigGear ? 0 : 28), midX: CX - D.x,       // midX: a letter, with no programme next to it
+        speedX: CX - D.x, gearX: CX - D.x - (bigGear || minimal ? 0 : 28), midX: CX - D.x,       // midX: a letter, with no programme next to it
         fs: shaders.digits(D, { y: speedY + ss.top - D.y, aw: ss.w, ah: ss.h }, { y: gearY + gs.top - D.y, aw: gs.w, ah: gs.h, tall: gs.tall, row: ROW }),
     };
     art.text('sm', text('speed', 0, u)[1], CX, bigGear ? speedY + 28 : speedY + 34, PAL.DIM, { align: 'center' });
     // next to a gear number, the programme: D in a plain frame, S in the gear's colour, M filled in
-    const px = bigGear ? 1050 : 972, py = gearY - 46, prog = () => program(feed, o.mode), driving = () => /\d/.test(gearText(feed.car.data(), ''));
-    cell('prog', px, py, 48, 48, 100, () => (driving() ? prog() : ''), (a) => {
+    const px = huge ? 1074 : bigGear ? 1050 : 972, py = gearY - 46, prog = () => program(feed, o.mode), driving = () => /\d/.test(gearText(feed.car.data(), ''));
+    if (!minimal) cell('prog', px, py, 48, 48, 100, () => (driving() ? prog() : ''), (a) => {
         if (!driving()) return;
         const p = prog();
         if (p === 'M') a.rrect(px + 1, py + 1, 44, 44, 8, PAL.GEAR); else a.rrect(px + 1, py + 1, 44, 44, 8, p === 'S' ? PAL.GEAR : PAL.LINE, 1, 2.2);
         a.text('lg', p, px + 23, py + 36, p === 'M' ? CUT : p === 'S' ? PAL.GEAR : PAL.TEXT, { align: 'center' });
     });
+
+    /* ---------- the power meter round the speed: how much of the engine's most power it gives now ---------- */
+    if (meter) {
+        const mr = track && camera ? 150 : 160, mcy = (track && camera ? 414 : 404), ms = 2 * (mr + 12);
+        out.pow = { x: CX - ms / 2, y: mcy - ms / 2, w: ms, h: ms, fs: shaders.meter({ w: ms, h: ms, cx: ms / 2, cy: ms / 2, r: mr }) };
+        [0, 0.25, 0.5, 0.75, 1].forEach((k) => { const a = -110 + 220 * k, q = [CX + Math.sin(a * RAD) * (mr + 9), mcy - Math.cos(a * RAD) * (mr + 9)], e = [CX + Math.sin(a * RAD) * (mr + 17), mcy - Math.cos(a * RAD) * (mr + 17)]; art.line(q[0], q[1], e[0], e[1], k % 0.5 ? 1.6 : 2.4, PAL.TEXT, k % 0.5 ? 0.6 : 0.9); });
+        const ex = Math.sin(110 * RAD) * mr, ey = mcy - Math.cos(110 * RAD) * mr + 30;
+        label('POWER', CX - ex, ey);
+        cell('meter', CX + ex - 70, ey - 22, 140, 30, 150, keyOf('power'), (a) => value('power', CX + ex, ey + 2, a, 'md'));
+    }
 
     /* ---------- cruise control, under all of it: green while it holds the speed, grey while it stands by ---------- */
     if (get('cruise')) {
@@ -225,14 +246,6 @@ function build(art, o) {
             fs: shaders.bars({ w, h: BAR_H, pad: GLOW, bars: shown.map((b) => ({ x: b.x - x0, w: b.w, heat: b.heat })) }),
         };
     }
-    const value = (id, x, y, a, f, align) => {
-        const r = read(id, feed, get, u), pal = tone(r.state);
-        const wu = r.unit ? textWidth('sm', r.unit) + (r.unit[0] === '°' || r.unit === '%' ? 2 : 6) : 0, wv = textWidth(f, r.text);
-        const at = align === 'right' ? x - wu - wv : align === 'left' ? x : x - (wu + wv) / 2;
-        a.text(f, r.text, at, y, pal);
-        if (r.unit) a.text('sm', r.unit, at + wv + (wu - textWidth('sm', r.unit)), y, PAL.DIM);
-    };
-    const keyOf = (id) => () => { const r = read(id, feed, get, u); return r.text + r.state; };
     [[slots[4], 1442], [slots[5], 1661]].forEach((s, i) => {
         if (!LIST[s[0]]) return;
         label(LIST[s[0]].tag, s[1], 515);

@@ -24,6 +24,7 @@ FONTS = {
     'speedS': (78, 250, 87.5, DIGITS + '-'),
     'gearL': (168, 450, 87.5, DIGITS + 'PRNDSM-'),
     'gearS': (52, 500, 87.5, DIGITS + 'PRNDSM-'),
+    'gearXL': (232, 450, 87.5, DIGITS + 'PRNDSM-'),     # Shift focus
 }
 PAD = 1
 
