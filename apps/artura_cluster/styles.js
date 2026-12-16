@@ -46,6 +46,10 @@ const ALL = {
     }),
     violet: S({ name: 'Violet', accent: [184, 120, 255], tail: [64, 26, 130], head: [210, 160, 255], gear: [184, 120, 255], lights: [[184, 120, 255], [255, 90, 200], WHITE] }),
     synth: S({ name: 'Synthwave', accent: [255, 64, 200], tail: [76, 20, 140], head: [255, 96, 220], gear: [255, 64, 200], speed: [120, 224, 255], alt: [140, 84, 255], lights: [[140, 84, 255], [255, 64, 200], [120, 224, 255]] }),
+    royal: S({      // purple ring, gold gear, a bronze stripe
+        name: 'Purple & gold', accent: [150, 90, 236], tail: [54, 20, 104], head: [196, 150, 255], gear: [236, 184, 80], alt: [205, 127, 50],
+        lights: [[150, 90, 236], [236, 184, 80], RED], stripe: ['ACCENT', 'GEAR', 'ALT'],
+    }),
     gold: S({ name: 'Black & gold', accent: [236, 192, 84], tail: [92, 70, 22], head: [252, 224, 150], gear: [236, 192, 84], bar: [236, 214, 160], lights: [[236, 192, 84], [236, 192, 84], RED] }),
     nardo: S({ name: 'Nardo', accent: [255, 212, 0], tail: [70, 74, 80], head: [196, 202, 208], gear: [255, 212, 0], bar: [186, 192, 198], warn: [255, 146, 0], lights: [[196, 202, 208], [255, 212, 0], RED] }),
     mono: S({ name: 'Monochrome', accent: WHITE, tail: [84, 86, 90], head: WHITE, lights: [WHITE, WHITE, RED] }),
@@ -56,7 +60,7 @@ const ALL = {
 };
 /** In the order the Colours page shows them: blues and whites, oranges and golds, the M sets and other stripes, reds, greens, the rest. */
 const SCHEMES = {};
-['teal', 'ice', 'arctic', 'vfd', 'amber', 'papaya', 'classic', 'gold', 'nardo', 'm', 'mblue', 'mred', 'riviera', 'lemans', 'red', 'nightred', 'green', 'lime', 'nightgreen', 'violet', 'synth', 'mono']
+['teal', 'ice', 'arctic', 'vfd', 'amber', 'papaya', 'classic', 'gold', 'nardo', 'm', 'mblue', 'mred', 'riviera', 'lemans', 'red', 'nightred', 'green', 'lime', 'nightgreen', 'violet', 'synth', 'royal', 'mono']
     .forEach((k) => { SCHEMES[k] = ALL[k]; });
 /** Each look's own colours ("Match the look"). */
 const OWN = { electric: 'teal', comfort: 'ice', sport: 'amber', track: 'm' };
@@ -148,6 +152,7 @@ const TINT = {
     nightgreen: { text: [160, 244, 180], bar: [200, 255, 120], line: [40, 96, 60] },
     violet: { text: [255, 170, 230], bar: [184, 120, 255], speed: [230, 210, 255], line: [80, 40, 150] },      // violet bars, pink numbers
     synth: { text: [150, 236, 255], bar: [160, 110, 255], line: [90, 40, 170] },                              // purple bars and lines, cyan numbers
+    royal: { text: [244, 208, 140], bar: [160, 104, 246], speed: [250, 226, 176], line: [120, 72, 32] },        // gold numbers, purple bars, bronze lines
     mono: { bar: [176, 180, 186], line: [120, 30, 30] },                                                      // grey bars, its red on the lines
 };
 const far = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);

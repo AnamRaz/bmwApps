@@ -5,7 +5,7 @@ any gauge can show any of 37 values from the car, and one tap switches between w
 
 ![Sport Plus: a rev strip and shift lights across the top, the gear in the middle, tyres on the left](docs/images/sport-plus.png)
 
-> **Tested in one car so far.** 0.4.1 was driven and works. What 0.5.0 adds (colour sets, colours after dark, three
+> **Tested in one car so far.** 0.4.1 was driven and works. What 0.5 adds (colour sets, colours after dark, three
 > new middles) was only checked on a PC, on the car's own Node version (8.16.2), with simulated signals. Try it parked
 > first, and see [what is not confirmed](#what-is-not-confirmed).
 
@@ -19,7 +19,7 @@ any gauge can show any of 37 values from the car, and one tap switches between w
 | **Sport** | **Sport Individual** |
 | ![Sport: a comet rev counter and a big orange gear](docs/images/sport.png) | ![Sport Individual: the race dash in M red with a G-force panel](docs/images/individual.png) |
 
-These are the defaults. Each mode can have any look, any of 22 colour sets (three in BMW M colours) and any left panel,
+These are the defaults. Each mode can have any look, any of 23 colour sets (three in BMW M colours) and any left panel,
 or keep BMW's own cluster. One set can take over after dark, and a switch gives the gauges the set's colours too.
 
 ## One-tap setups

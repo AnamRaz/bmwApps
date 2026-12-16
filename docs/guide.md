@@ -184,9 +184,9 @@ The peaks also start again when the app restarts. They are not saved.
 
 ![The Colours page](images/page-colours.png)
 
-22 colour sets, chosen separately for each drive mode: tap a mode at the top, then a set. **Match the look** uses each look's own.
+23 colour sets, chosen separately for each drive mode: tap a mode at the top, then a set. **Match the look** uses each look's own.
 **M Tricolour**, **M Competition** and **M Performance** are the BMW M ones; **BMW orange** is the orange of older BMW clusters, and
-**Night red** and **Night green** keep everything dim and in one colour, for night driving. **Use in every mode** copies the choice
+**Night red** and **Night green** keep everything dim and in one colour, for night driving. **Purple & gold** has a purple ring, a gold gear and a purple, gold and bronze stripe. **Use in every mode** copies the choice
 to all five modes.
 
 ![Synthwave with Colour the gauges too: purple bars and frame lines, cyan numbers](images/colour-gauges.png)
