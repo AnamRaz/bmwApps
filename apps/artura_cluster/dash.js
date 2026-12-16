@@ -382,7 +382,7 @@ class Dash {
         if (slowTurn && sc.dial && !(this.sweeping > now)) this.slide('dial', [0, Math.round(load * 100) / 100, 0], 0.004);
 
         // the shift point: the lamps fill up to it, then everything flashes until the revs fall
-        const point = s.red - this.get('shiftBefore'), from = point * 0.62;
+        const point = s.red - this.get('shiftBefore'), early = this.get('shiftFrom'), from = early ? Math.max(500, point - early) : point * 0.62;
         const over = this.get('shiftStyle') !== 'off' && rpm >= (this.flashing ? point - 120 : point) && rpm > 1500;
         this.flashing = over;
         const flash = over ? (Math.floor(now / BLINK_MS) % 2 ? 2 : 1) : 0;

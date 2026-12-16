@@ -85,7 +85,8 @@ boost**. Choosing "Learns your engine" again starts over, for example after a tu
 ### Shift lights
 
 They fill up towards the shift point, then everything flashes until the revs fall. **Left to right** is the Artura's way;
-**Outside in (GT)** fills from both ends to the middle. The Track look always has them; the round dials can have them as a row on top.
+**Outside in (GT)** fills from both ends to the middle. **Engine, Shift lights start** sets where the first one comes on. While
+the oil is cold and the redline is lowered, the shift point and the first light move down with it. The Track look always has them; the round dials can have them as a row on top.
 
 ### Fuel and range
 
@@ -215,6 +216,7 @@ for 15 seconds, also by day.
 | Yellow zone | Where yellow starts, before the redline. See [Rev counter](#rev-counter). |
 | Fuel cutoff, striped red from | Where the stripes start. It moves along when you change the redline. |
 | Shift point | How far before the redline the lights flash. |
+| Shift lights start | How far before the shift point the first light comes on. Automatic starts them at 62 % of the shift point. |
 | Shift lights | Left to right, outside in (GT), or off. |
 | Shift lights over the round dials too | Adds the row to the Eco, Comfort and Sport looks. |
 | Lower redline while the oil is cold | By up to 2000 rpm, until the oil has 77 °C (171 °F). See [Rev counter](#rev-counter). |

@@ -258,6 +258,12 @@ const tests = {
         assert(!s.dash.flashing); assert.strictEqual(s.cr.uniforms.u_flash[0], 0);
         clean(s);
     },
+    'the shift lights start where set, before the shift point': async () => {
+        const at = async (o, r) => { const s = dash(Object.assign({ redline: 7000, shiftBefore: 300, sweep: false, shiftStyle: 'blocks', shiftRow: true }, o)); drive(s, 2); oil(s, 95); rpm(s, r); await sleep(120); const v = s.dash.live.lamps.slide; clean(s); return v ? v.to[0] : 0; };
+        assert.strictEqual(await at({ shiftFrom: 1000 }, 5600), 0, 'off below 5700');
+        assert(Math.abs(await at({ shiftFrom: 1000 }, 6200) - 0.5) < 0.01, 'half way at 6200');
+        assert(await at({ shiftFrom: 0 }, 4500) > 0, 'automatic: on from about 4150');
+    },
     'the rev needle never stands still or jumps, whenever its messages arrive': async () => {
         const s = dash({ sweep: false, redline: 7000 }); drive(s, 1); rpm(s, 800); await sleep(120);
         const ref = s.dash.live.dial.ref, clock = s.cr.anims.filter((x) => x.ref === ref && x.o.name === 'u_clk');
