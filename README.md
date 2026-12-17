@@ -11,6 +11,24 @@ any gauge can show any of 37 values from the car, and one tap switches between w
 
 **[Install](docs/install.md)** · **[Guide to every function](docs/guide.md)** · [Try it on a PC](#try-it-on-a-pc)
 
+## Install
+
+Store source to add:
+
+```
+supercrossed/artura-cluster
+```
+
+Needs a BMW with iDrive 7, the fully digital cluster and the community **mgu Store** on the head unit. Parked, ignition on:
+
+1. In the Store, install **Cluster Render** (source `robertnisipeanu/idrive-apps`).
+2. Turn off any other app that draws on the cluster, such as Cluster Themes. Two cluster apps draw over each other.
+3. In the Store: **Settings, Add source**, enter **`supercrossed/artura-cluster`**.
+4. Install **Artura Cluster**. The Store builds it on the car from this repository.
+5. Open it once from the apps menu. From then on it starts with the car.
+
+Then set it up for your car (time zone, units, redline): see the [full install guide](docs/install.md).
+
 ## A look for every drive mode
 
 | Eco Pro | Comfort |
