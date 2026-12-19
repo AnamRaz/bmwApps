@@ -104,14 +104,19 @@ function draw() {
     for (const s in l.binds) { const t = things.get(l.binds[s]); if (!t || !t.ready) { ok = false; continue; } gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t.tex); if (types[s]) gl.uniform1i(types[s].loc, unit); unit++; }
     if (ok) gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
+  const hid = [...things.values()].some((l) => l.kind === 'effect' && l.fs.includes('step(-2.0, p.x)'));
+  if (hid !== covered) { covered = hid; car(); }
   frames++; requestAnimationFrame(draw);
 }
 const HOOD = [[0, 273], [100, 138], [200, 85], [300, 57], [400, 36], [500, 21], [600, 18], [700, 12], [800, 3], [900, 2], [1000, 1], [1100, 2], [1200, 5], [1300, 10], [1400, 19], [1500, 37], [1600, 67], [1700, 84], [1800, 128], [1900, 196], [1920, 240]];
+let covered = false;      // BMW's gear letter: the app's black backdrop has no window for it (scene.js NO_WINDOW)
 function car() {
   const c = $('over').getContext('2d'); c.clearRect(0, 0, 1920, 720);
   if (!$('car').checked) return;
   c.fillStyle = '#3a3f46'; c.beginPath(); c.moveTo(0, 0); HOOD.forEach((p) => c.lineTo(p[0], p[1])); c.lineTo(1920, 0); c.fill();
-  c.strokeStyle = '#c33'; c.strokeRect(587, 663, 39, 37); c.fillStyle = '#ddd'; c.font = '600 40px "Segoe UI"'; c.textAlign = 'center'; c.fillText('D', 1420, 704);
+  c.strokeStyle = '#c33'; c.strokeRect(587, 663, 39, 37);
+  if (covered) return;
+  c.fillStyle = '#ddd'; c.font = '600 40px "Segoe UI"'; c.textAlign = 'center'; c.fillText('D', 1420, 704);
 }
 let boot = 0;
 const on = {

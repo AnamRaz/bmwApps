@@ -28,7 +28,7 @@ const MINE = ['my1', 'my2', 'my3'];
 const SLOT_NAMES = { bar1: 'Bar 1', bar2: 'Bar 2', bar3: 'Bar 3 (wide)', bar4: 'Bar 4 (wide)', read1: 'Readout left', read2: 'Readout right', list1: 'My list 1', list2: 'My list 2', list3: 'My list 3', list4: 'My list 4', list5: 'My list 5' };
 const ENGINE = ['redline', 'yellowBefore', 'cutPast', 'shiftBefore', 'shiftFrom', 'shiftStyle', 'shiftRow', 'coldGuard', 'powerArc', 'engineKw', 'engineNm', 'boostMax', 'boostFx', 'tankLitres', 'fuelRow'];
 const WARN = ['warnOil', 'normOilLo', 'normOilHi', 'warnTrans', 'tyreFront', 'warnCoolant', 'normWaterLo', 'normWaterHi', 'warnIntake', 'tyreRear'];
-const GENERAL = ['units', 'pressUnit', 'powerUnit', 'clock', 'timeZone', 'centre', 'needle', 'rate', 'sweep', 'turnArrows', 'cruise', 'show48', 'gFlip', 'cameraNotch', 'keepStrip', 'autoStart', 'demo'];
+const GENERAL = ['units', 'pressUnit', 'powerUnit', 'clock', 'timeZone', 'centre', 'needle', 'rate', 'sweep', 'turnArrows', 'cruise', 'show48', 'gFlip', 'cameraNotch', 'keepStrip', 'hideGear', 'autoStart', 'demo'];
 const hex = (c) => '#' + c.map((v) => (v < 16 ? '0' : '') + Math.round(v).toString(16)).join('');
 
 // the kit's own header and settings sheet in this page's colour

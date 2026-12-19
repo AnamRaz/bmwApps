@@ -10,7 +10,8 @@
  *   o = { look, get(key), feed, units, mode, scheme, zones: { yellow, red, cut }, max, panel }
  *
  * What the car hides: the hood curve across the top, BMW's seat belt light (587..626, 663..700) and BMW's own gear
- * letter (1380..1460, 660..720), which stays uncovered. BMW draws its warning lights over us, and its turn signals too
+ * letter (1380..1460, 660..720), which stays uncovered unless hideGear is on: on some cars BMW answers a covered letter
+ * with a black box over the dash (seen at 1406..1597, 342..419 with Cluster Themes). BMW draws its warning lights over us, and its turn signals too
  * (about 742..822 and 1098..1178, 22..69, as idv7lol's VDO theme frames them): they can't be moved, so ours are extra.
  */
 const { PAL, CUT, font, textWidth } = require('./art');
@@ -20,7 +21,7 @@ const icons = require('./icons');
 const shaders = require('./shaders');
 
 const W = 1920, H = 720, CX = 960, CY = 361, R = 312;
-const GEAR_WINDOW = [1380, 660, 1460, 720];
+const GEAR_WINDOW = [1380, 660, 1460, 720], NO_WINDOW = [-2, -2, -1, -1];      // NO_WINDOW: off the screen, all black
 const CAMERA = [760, 0, 1160, 110];                       // the driver camera on newer cars
 const BARS = [{ c: 1396, w: 16 }, { c: 1488, w: 16 }, { c: 1604, w: 48 }, { c: 1718, w: 48 }], BAR_Y = 256, BAR_H = 150;
 const GLOW = 26;                                         // room around the bars for full boost's glow
@@ -378,7 +379,7 @@ function build(art, o) {
         a.text('lg', t[0], 1876 - w, 622, PAL.TEXT, { align: 'right' });
         if (t[1]) a.text('sm', t[1], 1876, 622, PAL.DIM, { align: 'right' });
     });
-    out.hole = strip ? GEAR_WINDOW : [0, 660, W, 720];
+    out.hole = !strip ? [0, 660, W, 720] : get('hideGear') === true ? NO_WINDOW : GEAR_WINDOW;
     return out;
 }
 

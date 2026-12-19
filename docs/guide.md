@@ -270,6 +270,7 @@ along when you change a red limit. These colours don't replace BMW's warnings.
 | Swap left and right in G-force | If the dot moves the wrong way. |
 | Leave room for the driver camera | Keeps the top middle free. |
 | Leave BMW's bottom strip clear | BMW's own line at the bottom stays visible. |
+| Hide BMW's gear letter | Covers BMW's small gear letter at the bottom right. Off by default, because some cars then draw a black box over the right side of the dash. If yours does, turn it off again; the box should go at the next gear change. Does nothing while BMW's bottom strip is left clear. Not tried in a car with this app yet. |
 | Start with the car | Off: only after you open the app. |
 | Demo data | A made-up drive, for a parked car. |
 

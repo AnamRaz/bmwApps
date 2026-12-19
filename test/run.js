@@ -258,6 +258,16 @@ const tests = {
         assert(!s.dash.flashing); assert.strictEqual(s.cr.uniforms.u_flash[0], 0);
         clean(s);
     },
+    "BMW's gear letter shows through unless it is hidden, and its strip wins over that": async () => {
+        const s = dash({ sweep: false }); drive(s, 1);
+        const hole = (o) => { s.dash.apply(o); return s.dash.shown.sc.hole.join(); };
+        const back = () => s.cr.list('effect').map((l) => l.opts && l.opts.fs || l.fs || '').join();
+        assert.strictEqual(hole({}), '1380,660,1460,720'); const open = back();
+        assert.strictEqual(hole({ hideGear: true }), '-2,-2,-1,-1'); if (open.replace(/,/g, '')) assert.notStrictEqual(back(), open, 'the backdrop is redrawn');
+        assert.strictEqual(hole({ hideGear: true, keepStrip: true }), '0,660,1920,720');
+        assert.strictEqual(hole({ hideGear: false, keepStrip: false }), '1380,660,1460,720');
+        clean(s);
+    },
     'the shift lights start where set, before the shift point': async () => {
         const at = async (o, r) => { const s = dash(Object.assign({ redline: 7000, shiftBefore: 300, sweep: false, shiftStyle: 'blocks', shiftRow: true }, o)); drive(s, 2); oil(s, 95); rpm(s, r); await sleep(120); const v = s.dash.live.lamps.slide; clean(s); return v ? v.to[0] : 0; };
         assert.strictEqual(await at({ shiftFrom: 1000 }, 5600), 0, 'off below 5700');

@@ -2,7 +2,7 @@
   "id": "artura_cluster",
   "title": "Artura Cluster",
   "description": "A McLaren Artura style instrument cluster with a look for every drive mode: Electric for Eco Pro, calm for Comfort, a comet dial for Sport, and an M-coloured race dash with shift lights for Sport Plus and Individual. Pick your gauges from 37 values, colours and one-tap setups. Needs Cluster Render.",
-  "version": "0.5.2",
+  "version": "0.5.3",
   "vendor": "custom",
   "loggingId": "OAC2",
   "autostart": true,
@@ -221,6 +221,12 @@
     {
       "key": "keepStrip",
       "label": "Leave BMW's bottom strip clear",
+      "type": "bool",
+      "default": false
+    },
+    {
+      "key": "hideGear",
+      "label": "Hide BMW's gear letter (may cause a black box)",
       "type": "bool",
       "default": false
     },
