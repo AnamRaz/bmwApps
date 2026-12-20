@@ -210,7 +210,7 @@ class Dash {
         this.art.clear(0, 0, scene.W, scene.H);
         const zones = this.zones(red), s = scene.build(this.art, {
             look, mode, feed: this.feed, get: (k) => this.get(k), units: this.units(), scheme: sc, zones, max: this.scaleMax(),
-            panel: this.get(styles.key('panel', mode)), clock: () => this.clock(),
+            panel: this.get(styles.key('panel', mode)), right: this.get(styles.key('right', mode)), clock: () => this.clock(),
         });
         this.kept = {};
         const W = scene.W, H = scene.H, ring = { u_tail: c01(sc.tail), u_head: c01(sc.head), u_warn: c01(sc.warn), u_hot: c01(sc.hot), u_yel: [zones.yellow], u_red: [zones.red], u_cut: [zones.cut], u_flash: [0] };

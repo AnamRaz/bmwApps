@@ -76,6 +76,8 @@ const MODES = ['eco', 'comfort', 'sport', 'plus', 'individual'];
 const MODE_NAMES = { eco: 'Eco Pro', comfort: 'Comfort', sport: 'Sport', plus: 'Sport Plus', individual: 'Sport Individual' };
 const LOOKS = { electric: 'Electric', comfort: 'Comfort', sport: 'Sport', track: 'Track', s720: '720S', senna: 'Senna', s750: '750S', off: "BMW's own" };
 const PANELS = { tyres: 'Tyres', perf: 'Performance', gforce: 'G-force', trip: 'Trip', list: 'My list', off: 'Empty' };
+/** The right side: the look's own, or any of them in any look (scene.js RIGHT_OF). */
+const RIGHTS = { look: 'As the look has it', bars: 'Framed bars', plain: 'Plain bars (750S)', curved: 'Car (720S)', boxes: 'Car (Senna)', off: 'Empty' };
 const SLOTS = ['bar1', 'bar2', 'bar3', 'bar4', 'read1', 'read2', 'list1', 'list2', 'list3', 'list4', 'list5'];
 
 /** 'look' + 'plus' -> the setting's key, 'lookPlus'. */
@@ -89,11 +91,11 @@ function every(what, v) {
 function slots(list) { const o = {}; SLOTS.forEach((s, i) => { o[s] = list[i]; }); return o; }
 
 /** The settings a setup covers. Units and the engine's data belong to the car and stay as they are. */
-const COVERS = [].concat(MODES.map((m) => key('look', m)), MODES.map((m) => key('colour', m)), MODES.map((m) => key('panel', m)), SLOTS, ['centre', 'shiftStyle', 'shiftRow', 'powerArc']);
+const COVERS = [].concat(MODES.map((m) => key('look', m)), MODES.map((m) => key('colour', m)), MODES.map((m) => key('panel', m)), MODES.map((m) => key('right', m)), SLOTS, ['centre', 'shiftStyle', 'shiftRow', 'powerArc']);
 
-/** look, colour, panel: one value, or one per drive mode (eco, comfort, sport, plus, individual). */
+/** look, colour, panel, right: one value, or one per drive mode (eco, comfort, sport, plus, individual). */
 function setup(id, name, line, o) {
-    return { id, name, line, set: Object.assign(every('look', o.look), every('colour', o.colour), every('panel', o.panel), slots(o.slots), { centre: o.centre, shiftStyle: o.shift, shiftRow: !!o.row, powerArc: o.arc !== false }) };
+    return { id, name, line, set: Object.assign(every('look', o.look), every('colour', o.colour), every('panel', o.panel), every('right', o.right || 'look'), slots(o.slots), { centre: o.centre, shiftStyle: o.shift, shiftRow: !!o.row, powerArc: o.arc !== false }) };
 }
 const SETUPS = [
     setup('artura', 'Artura', 'A look for every drive mode, M colours in Sport Plus', {
@@ -192,4 +194,4 @@ function scheme(look, colour, bright, tint) {
 /** The turn signals: this bright in every scheme, whatever the brightness is set to. */
 const TURN = [40, 255, 100];
 
-module.exports = { TURN, NIGHT, SCHEMES, OWN, MODES, MODE_NAMES, LOOKS, PANELS, SLOTS, SETUPS, COVERS, key, scheme, tinted };
+module.exports = { TURN, NIGHT, SCHEMES, OWN, MODES, MODE_NAMES, LOOKS, PANELS, RIGHTS, SLOTS, SETUPS, COVERS, key, scheme, tinted };

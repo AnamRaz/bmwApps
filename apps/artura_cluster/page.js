@@ -161,9 +161,9 @@ class Page {
             const x = X0 + i * (w + gap), look = this.dash.lookOf(m), sc = styles.scheme(look, this.dash.colourOf(m, true), 100, this.get('tint'));
             box(cv, x, y, w, h, m === now);
             cv.text(styles.MODE_NAMES[m], x + w / 2, y + 30, 19, '#ffffff', { align: 'center', font: 'bold', literal: true });
-            mini(cv, x + w / 2, y + 96, 52, look, sc, this.get('centre'));
-            cv.target(x, y, w, 154, () => { this.dash.show(m); this.kick(); }, 'show:' + m, 14);
-            [['look', 'Look'], ['colour', 'Colours'], ['panel', 'Left panel']].forEach((r, k) => this.cellRow(cv, x + 10, y + 162 + k * 54, w - 20, r[1], styles.key(r[0], m)));
+            mini(cv, x + w / 2, y + 88, 46, look, sc, this.get('centre'));
+            cv.target(x, y, w, 144, () => { this.dash.show(m); this.kick(); }, 'show:' + m, 14);
+            [['look', 'Look'], ['colour', 'Colours'], ['panel', 'Left panel'], ['right', 'Right panel']].forEach((r, k) => this.cellRow(cv, x + 10, y + h - 206 + k * 50, w - 20, r[1], styles.key(r[0], m)));
         });
         this.row(cv, X0, bottom - 50, 620, 'follow', 'Change with the drive mode');
         button(cv, X1 - 250, bottom - 46, 250, 42, 'Reset trip and peaks', () => { this.dash.feed.resetTrip(); this.kick(); }, 'reset');
@@ -297,7 +297,7 @@ class Page {
             cv.text(fit(cv, this.words(p.key, v), 18, cw - 34), bx + 16, by + 28, 18, on ? '#ffffff' : C.text, { font: on ? 'bold' : 'label', literal: true });
             cv.target(bx, by, cw - 6, 42, () => {
                 this.pick = null; this.set(p.key, v);
-                const m = styles.MODES.find((q) => ['look', 'colour', 'panel'].some((t) => styles.key(t, q) === p.key));
+                const m = styles.MODES.find((q) => ['look', 'colour', 'panel', 'right'].some((t) => styles.key(t, q) === p.key));
                 if (m) this.dash.show(m);                  // a mode's own choice: show it
             }, 'pick:' + v, 8);
         });

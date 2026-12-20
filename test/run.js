@@ -268,6 +268,22 @@ const tests = {
         assert.strictEqual(hole({ hideGear: false, keepStrip: false }), '1380,660,1460,720');
         clean(s);
     },
+    'any right panel fits any look': async () => {
+        const s = dash({ sweep: false, show48: true, fuelRow: 'on' }), bad = []; drive(s, 3); rpm(s, 3000);
+        s.feed('de.bmw.infotainment.vehicle.TPMS', 'statusTyrePressure', { actualValuePressureTyreFLH: 24, actualValuePressureTyreFRH: 24, actualValuePressureTyreRLH: 26, actualValuePressureTyreRRH: 26 });
+        Object.keys(styles.LOOKS).filter((l) => l !== 'off').forEach((l) => Object.keys(styles.RIGHTS).forEach((r) => [[false, false], [true, false], [false, true]].forEach((x) => {
+            s.dash.apply({ lookIndividual: l, rightIndividual: r, cameraNotch: x[0], keepStrip: x[1] });
+            const sc = s.dash.shown.sc, art = s.dash.art, name = [l, r].concat(x).join(' '), cells = sc.cells.filter((c) => c.x > 1200);
+            assert.strictEqual(!!sc.bars, r !== 'off', name); assert(s.cr.list('effect').length <= 10, name);
+            cells.forEach((c, i) => cells.slice(i + 1).forEach((d) => { if (c.x < d.x + d.w && d.x < c.x + c.w && c.y < d.y + d.h && d.y < c.y + c.h) bad.push(name + ': ' + c.id + ' on ' + d.id); }));
+            const before = Buffer.from(art.px);
+            cells.forEach((c) => { art.clear(c.x, c.y, c.w, c.h); art.clip = [c.x, c.y, c.x + c.w, c.y + c.h]; c.draw(art); art.clip = [0, 0, 1920, 720]; if (!art.px.equals(before)) { bad.push(name + ': ' + c.id + ' cuts the picture'); before.copy(art.px); } });
+        })));
+        assert.deepStrictEqual(bad, []);
+        const ids = (o) => { s.dash.apply(o); return s.dash.shown.sc.cells.map((c) => c.id); };
+        assert(ids({ lookIndividual: 's750', rightIndividual: 'boxes', cameraNotch: false, keepStrip: false }).indexOf('box0') >= 0); assert(ids({ rightIndividual: 'look' }).indexOf('carFL') < 0);
+        clean(s);
+    },
     'a sprint is timed from standstill to 60 mph or 100 km/h, and only a whole one': async () => {
         const s = dash({ sweep: false, units: 'us' }), f = s.dash.feed, run = (list) => list.forEach((x) => f._sprint(x[1], x[0])), now = () => [f.num('sprint'), f.num('sprintBest')].map((v) => (v === null ? null : Math.round(v * 100) / 100));
         // steady: 0 to 120 km/h in 6 s, a value every 100 ms; 60 mph is 96.56 km/h

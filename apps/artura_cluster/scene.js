@@ -1,13 +1,13 @@
 'use strict';
 /**
- * scene.js - what each look draws and where, after photographs of the McLaren Artura's display and, for the looks in OWN_RIGHT
- * and the 750S, of those cars' own (README, "Where the design comes from"), scaled to the 1920x720 cluster.
+ * scene.js - what each look draws and where, after photographs of the McLaren Artura's display and, for the 720S, Senna
+ * and 750S looks, of those cars' own (README, "Where the design comes from"), scaled to the 1920x720 cluster.
  *
  *   build(art, o) draws the static picture into art and returns the live parts:
  *   { dial | strip, lamps, pow, bars, left, turnL, turnR, digits: where each moving layer goes and its shader,
  *     cells: [{ id, x, y, w, h, ms, key(), draw(art) }] text that changes, redrawn into art when key() does }
  *
- *   o = { look, get(key), feed, units, mode, scheme, zones: { yellow, red, cut }, max, panel }
+ *   o = { look, get(key), feed, units, mode, scheme, zones: { yellow, red, cut }, max, panel, right }
  *
  * What the car hides: the hood curve across the top, BMW's seat belt light (587..626, 663..700) and BMW's own gear
  * letter (1380..1460, 660..720), which stays uncovered unless hideGear is on: on some cars BMW answers a covered letter
@@ -27,7 +27,7 @@ const BARS = [{ c: 1396, w: 16 }, { c: 1488, w: 16 }, { c: 1604, w: 48 }, { c: 1
 const GLOW = 26;                                         // room around the bars for full boost's glow
 const TURN = { w: 88, h: 68, pad: 8 };                     // our turn signals
 const LAMPS = 15;
-const OWN_RIGHT = { s720: true, senna: true };              // looks with their own right side: the car and its tyres between the gauges
+const RIGHT_OF = { s720: 'curved', senna: 'boxes', s750: 'plain' };      // the right side a look has of its own; the others: 'bars'
 const RAD = Math.PI / 180;
 
 const polar = (a, r) => [CX + Math.sin(a * RAD) * r, CY - Math.cos(a * RAD) * r];
@@ -307,59 +307,62 @@ function build(art, o) {
 
     /* ---------- right: four bars, two readouts, the 48 V battery ---------- */
     const slots = SLOTS.map((s) => get(s)), shown = [];
-    if (OWN_RIGHT[look]) rightSide();
-    else BARS.forEach((b, i) => {
+    const right = !o.right || o.right === 'look' ? RIGHT_OF[look] || 'bars' : o.right, curved = right === 'curved', upright = right === 'bars' || right === 'plain';
+    const barY = top === 220 ? 298 : BAR_Y, barH = top === 220 ? 120 : BAR_H;       // under the Senna look's lower line they are shorter
+    if (curved || right === 'boxes') rightSide();
+    else if (upright) BARS.forEach((b, i) => {
         const g = LIST[slots[i]];
         if (!g) return;
         const fat = b.w > 20;
         shown.push({ id: slots[i], x: b.c - b.w / 2, w: b.w, heat: !!g.rise });
-        if (!s750) art.rrect(b.c - b.w / 2 - 5, BAR_Y - 5, b.w + 10, BAR_H + 10, 3, PAL.LINE, fat ? 0.9 : 0.6, 1.5);
+        if (right === 'bars') art.rrect(b.c - b.w / 2 - 5, barY - 5, b.w + 10, barH + 10, 3, PAL.LINE, fat ? 0.9 : 0.6, 1.5);
         // beside the bar, the middle: where a warm engine should be
-        if (g.norm) [-1, 1].forEach((s) => art.rrect(b.c + s * (b.w / 2 + 11) - 2.5, BAR_Y + BAR_H * (1 - MIDDLE[1]), 5, BAR_H * (MIDDLE[1] - MIDDLE[0]), 1.5, PAL.TEXT, 0.85));
-        icons.draw(art, g.icon, b.c, BAR_Y + BAR_H + 32, 30, PAL.TEXT);
-        label(g.tag, b.c, BAR_Y + BAR_H + 70, { spacing: 0.6 });
-        label(read(slots[i], feed, get, u).unit, b.c, BAR_Y - 14, { spacing: 0 });
-        cell('bar' + i, b.c - 45, BAR_Y - 58, 90, 28, 200, () => { const r = read(slots[i], feed, get, u); return r.text + r.state; }, (a) => {
+        if (g.norm) [-1, 1].forEach((s) => art.rrect(b.c + s * (b.w / 2 + 11) - 2.5, barY + barH * (1 - MIDDLE[1]), 5, barH * (MIDDLE[1] - MIDDLE[0]), 1.5, PAL.TEXT, 0.85));
+        icons.draw(art, g.icon, b.c, barY + barH + 32, 30, PAL.TEXT);
+        label(g.tag, b.c, barY + barH + 70, { spacing: 0.6 });
+        label(read(slots[i], feed, get, u).unit, b.c, barY - 14, { spacing: 0 });
+        cell('bar' + i, b.c - 45, barY - 58, 90, 28, 200, () => { const r = read(slots[i], feed, get, u); return r.text + r.state; }, (a) => {
             const r = read(slots[i], feed, get, u);
-            a.text('md', r.text, b.c, BAR_Y - 33, tone(r.state), { align: 'center' });
+            a.text('md', r.text, b.c, barY - 33, tone(r.state), { align: 'center' });
         });
     });
     if (shown.length) {
         const x0 = shown[0].x, last = shown[shown.length - 1], w = last.x + last.w - x0;
         out.bars = {
-            x: x0 - GLOW, y: BAR_Y - GLOW, w: w + 2 * GLOW, h: BAR_H + 2 * GLOW, ids: shown.map((b) => b.id), heat: shown.some((b) => b.heat),
-            fs: shaders.bars({ w, h: BAR_H, pad: GLOW, bars: shown.map((b) => ({ x: b.x - x0, w: b.w, heat: b.heat })) }),
+            x: x0 - GLOW, y: barY - GLOW, w: w + 2 * GLOW, h: barH + 2 * GLOW, ids: shown.map((b) => b.id), heat: shown.some((b) => b.heat),
+            fs: shaders.bars({ w, h: barH, pad: GLOW, bars: shown.map((b) => ({ x: b.x - x0, w: b.w, heat: b.heat })) }),
         };
     }
     /**
-     * The right side of the 720S and the Senna looks: the car from above with its tyres. 720S: bars 1 and 2 bow round it, 3 and 4 lie
-     * below. Senna: bars 1 to 3 are the boxes on the car, with their values beside it, and bar 4 stands at the edge.
+     * The car from above with its tyres. As in the 720S (curved): bars 1 and 2 bow round it, 3 and 4 lie below. As in the Senna: bars 1 to 3 are the boxes on the car, with their values beside it, and bar 4 stands at the edge.
      */
     function rightSide() {
-        const cx = s720 ? 1540 : 1452, cy = s720 ? 290 : camera ? 350 : 390, half = s720 ? 100 : 122, bars = [];
+        // give: how much lower the curved one starts, and so how much shorter it is, under a look's lower frame line
+        const give = s750 || top === 140 ? 0 : top === 172 ? 26 : 74;
+        const cx = curved ? 1540 : 1452, cy = curved ? 290 + give / 2 : top === 140 ? 350 : top === 172 ? 365 : 390, half = curved ? 100 - give / 2 : 122, bars = [];
         plan(cx, cy, half);
         ['FL', 'FR', 'RL', 'RR'].forEach((c, i) => {
-            const left = i % 2 === 0, front = i < 2, y = Math.round(cy + (front ? -0.56 : 0.56) * half), wheel = Math.ceil(half * 0.46), far_ = wheel + (s720 ? 66 : 82), x = left ? cx - far_ : cx + wheel;
+            const left = i % 2 === 0, front = i < 2, y = Math.round(cy + (front ? -1 : 1) * Math.max(0.56 * half, 31)), wheel = Math.ceil(half * 0.46), far_ = wheel + (curved ? 66 : 82), x = left ? cx - far_ : cx + wheel;
             cell('car' + c, x, y - 30, far_ - wheel, 60, 1000, () => ['tyreP', 'tyreT'].map((k) => keyOf(k + c)()).join('|'), (a) => {
                 const p = read('tyreP' + c, feed, get, u), t = read('tyreT' + c, feed, get, u), al = { align: left ? 'right' : 'left' };
                 const worst = ['hot', 'warn', 'cold', 'ok'].filter((s) => p.state === s || t.state === s)[0], tx = left ? cx - wheel - 22 : cx + wheel + 22;
                 a.rrect(left ? cx - wheel - 14 : cx + wheel + 2, y - 20, 12, 40, 4, tone(worst), p.value === null ? 0.5 : worst === 'ok' ? 0.8 : 1, worst && worst !== 'ok' ? 0 : 2);
                 // pressure and temperature with a hairline between; on the Senna the rear has them the other way round
-                const P = ['md', p.text, tone(p.state)], T = ['sm', t.text + (isNum(t.value) ? '°' : ''), tone(t.state, PAL.DIM)], two = senna && !front ? [T, P] : [P, T];
+                const P = ['md', p.text, tone(p.state)], T = ['sm', t.text + (isNum(t.value) ? '°' : ''), tone(t.state, PAL.DIM)], two = !curved && !front ? [T, P] : [P, T];
                 a.text(two[0][0], two[0][1], tx, y - 4, two[0][2], al); a.text(two[1][0], two[1][1], tx, y + (two[1][0] === 'md' ? 25 : 21), two[1][2], al);
-                if (senna) a.line(left ? tx - 44 : tx, y + 1, left ? tx : tx + 44, y + 1, 1, PAL.LINE, 0.9);
+                if (!curved) a.line(left ? tx - 44 : tx, y + 1, left ? tx : tx + 44, y + 1, 1, PAL.LINE, 0.9);
             });
         });
         const add = (i, b) => { const g = LIST[slots[i]]; shown.push({ id: slots[i], heat: !!g.rise }); bars.push(Object.assign({ heat: !!g.rise }, b)); };
         const put = (i, f, x, y, w, al) => cell('bar' + i, al === 'right' ? x - w : al === 'left' ? x : x - w / 2, y - (f === 'sm' ? 18 : 23), w, f === 'sm' ? 24 : 29, 200, keyOf(slots[i]), (a) => value(slots[i], x, y, a, f, al));
-        if (s720) {
+        if (curved) {
             [[1362, -14], [1718, 14]].forEach((b, i) => {
-                const g = LIST[slots[i]], y = 206, h = 170;
+                const g = LIST[slots[i]], y = 206 + give, h = 170 - give;
                 if (!g) return;
                 const bow = (k) => b[0] + b[1] * (1 - Math.pow(2 * k - 1, 2));       // where the bar's middle is, k of the way up
                 add(i, { x: b[0] - 7, y, w: 14, h, bulge: b[1], parts: 8 });
                 if (g.norm) [-1, 1].forEach((s) => art.rrect(bow(0.5) + s * 15 - 2.5, y + h * (1 - MIDDLE[1]), 5, h * (MIDDLE[1] - MIDDLE[0]), 1.5, PAL.TEXT, 0.85));
-                put(i, 'md', b[0], 190, 124);
+                put(i, 'md', b[0], 190 + give, 100);
                 icons.draw(art, g.icon, b[0], 402, 28, PAL.TEXT); label(g.tag, b[0], 434, { spacing: 0.6 });
             });
             [462, 503].forEach((y, k) => {
@@ -404,21 +407,21 @@ function build(art, o) {
             if (!LIST[s[0]]) return;
             label(LIST[s[0]].tag, s[1], 552, { align: 'left', spacing: 0.4 });
             const tx = s[1] + Math.ceil(textWidth('xs', LIST[s[0]].tag, 0.4)) + 10;
-            cell('read' + i, tx - 2, 530, s[1] + 204 - tx, 28, 250, keyOf(s[0]), (a) => value(s[0], tx, 554, a, 'md', 'left'));
+            cell('read' + i, tx - 2, 530, s[1] + 176 - tx, 28, 250, keyOf(s[0]), (a) => value(s[0], tx, 554, a, 'md', 'left'));
         });
     }
     /** A mid-engined car from above, nose up; half: half its length. */
     function plan(cx, cy, half) {
         const both = (pts, w, k) => [1, -1].forEach((s) => art.path(pts.map((p) => [cx + s * p[0] * half, cy + p[1] * half]), w, PAL.LINE, k));
         both([[0, -1], [0.2, -0.97], [0.34, -0.86], [0.41, -0.66], [0.4, -0.42], [0.34, -0.2], [0.35, 0.08], [0.42, 0.34], [0.43, 0.7], [0.36, 0.92], [0.16, 0.99], [0, 1]], 2.2, 1);
-        if (s720) { both([[0, -0.46], [0.18, -0.4], [0.27, -0.16], [0.25, 0.16], [0.14, 0.48], [0, 0.56]], 1.8, 0.8); both([[0.18, -0.4], [0.3, -0.72]], 1.5, 0.6); both([[0.25, 0.16], [0.36, 0.4]], 1.5, 0.6); both([[0, -0.1], [0.26, -0.1]], 1.2, 0.4); } else { both([[0.2, -0.64], [0.26, -0.8]], 1.5, 0.7); both([[0.2, 0.62], [0.3, 0.84]], 1.5, 0.7); both([[0, 0.84], [0.3, 0.84]], 1.8, 0.8); both([[0, -0.72], [0.2, -0.64], [0.26, -0.4]], 1.5, 0.6); }
+        if (curved) { both([[0, -0.46], [0.18, -0.4], [0.27, -0.16], [0.25, 0.16], [0.14, 0.48], [0, 0.56]], 1.8, 0.8); both([[0.18, -0.4], [0.3, -0.72]], 1.5, 0.6); both([[0.25, 0.16], [0.36, 0.4]], 1.5, 0.6); both([[0, -0.1], [0.26, -0.1]], 1.2, 0.4); } else { both([[0.2, -0.64], [0.26, -0.8]], 1.5, 0.7); both([[0.2, 0.62], [0.3, 0.84]], 1.5, 0.7); both([[0, 0.84], [0.3, 0.84]], 1.8, 0.8); both([[0, -0.72], [0.2, -0.64], [0.26, -0.4]], 1.5, 0.6); }
     }
-    if (!OWN_RIGHT[look]) [[slots[4], 1442], [slots[5], 1661]].forEach((s, i) => {
+    if (upright) [[slots[4], 1442], [slots[5], 1661]].forEach((s, i) => {
         if (!LIST[s[0]]) return;
         label(LIST[s[0]].tag, s[1], 515);
         cell('read' + i, s[1] - (i ? 57 : 100), 522, i ? 114 : 200, 30, 250, keyOf(s[0]), (a) => value(s[0], s[1], 546, a, 'md'));
     });
-    if (get('show48')) {
+    if (get('show48') && right !== 'off') {
         icons.draw(art, 'battery', 1392, 584, 26, PAL.TEXT);
         art.text('xs', '48 V', 1414, 590, PAL.DIM, { spacing: 1 });
         cell('b48', 1459, 571, 241, 25, 1000, () => {
@@ -508,8 +511,8 @@ function build(art, o) {
 
     /* ---------- fuel and range under the left line: the range, and below it the fuel as a row of cells from E to F ---------- */
     // "auto": what the setup doesn't show elsewhere; a number or a small bar elsewhere doesn't replace the cells, one of the four bars does
-    const row = get('fuelRow'), seen = slots.slice(0, 6).concat(o.panel === 'list' ? slots.slice(6) : [], o.panel === 'trip' ? ['range'] : []);
-    const far = row === 'on' || (row === 'auto' && seen.indexOf('range') < 0), fuel = row === 'on' || (row === 'auto' && slots.slice(0, 4).indexOf('fuel') < 0);
+    const row = get('fuelRow'), seen = (right === 'off' ? [] : slots.slice(0, 6)).concat(o.panel === 'list' ? slots.slice(6) : [], o.panel === 'trip' ? ['range'] : []);
+    const far = row === 'on' || (row === 'auto' && seen.indexOf('range') < 0), fuel = row === 'on' || (row === 'auto' && (right === 'off' || slots.slice(0, 4).indexOf('fuel') < 0));
     const two = far && fuel && strip;                     // two lines, where BMW's strip is ours; else side by side
     if (far) {
         icons.draw(art, 'fuel', 258, 642, 24, PAL.DIM);

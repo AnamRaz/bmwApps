@@ -134,12 +134,16 @@ One tap sets every look, colour, panel and gauge. Units and the engine's data st
 
 ![The Drive modes page](images/page-modes.png)
 
-For each of the five modes: the **[look](#looks)** (Electric, Comfort, Sport, Track, 720S, Senna, 750S or BMW's own), the **colours** and the **left panel**. Tap a dial to
-see it on the cluster for 15 seconds. **Change with the drive mode** can also fix one look for all modes. **Reset trip and peaks** starts the trip and
-the peak values again; for the peaks alone, see [Peaks](#peaks).
+For each of the five modes: the **[look](#looks)** (Electric, Comfort, Sport, Track, 720S, Senna, 750S or BMW's own), the **colours**, the
+**left panel** and the **right panel**. Tap a dial to see it on the cluster for 15 seconds. **Change with the drive mode** can also fix one
+look for all modes. **Reset trip and peaks** starts the trip and the peak values again; for the peaks alone, see [Peaks](#peaks).
 
 Left panels: **Trip**, **Performance** (power, torque, boost with peaks), **Tyres** (pressure and temperature of each), **G-force** (a live dot
 and the peaks), **My list** (five values of your choice) or **Empty**.
+
+Right panels, for any look: **As the look has it**, **Framed bars** (four upright bars, as in the Artura looks), **Plain bars (750S)**,
+**Car (720S)** and **Car (Senna)** (the car with its tyres, as in those looks) or **Empty**. All of them show the same
+[gauges](#gauges), so the 750S look can have the Senna's right side, for example.
 
 ## Looks
 
@@ -162,7 +166,8 @@ turn signals, the driver camera and BMW's bottom strip. What differs:
 - **Shift lights:** the Senna and 750S looks always have them, as three blocks when they fill left to right. The 720S's own Sport view has none;
   "Shift lights over the round dials too" adds a row.
 - **The drive mode** is named at the bottom right, beside BMW's gear letter.
-- **The tyres** are always on the right in the 720S and Senna looks, so the left panel is free for something else.
+- **The tyres** are on the right in the 720S and Senna looks, so the left panel is free for something else. The
+  [right panel](#drive-modes) can be changed on its own.
 
 The **Super Series** setup uses all three. They have been checked on a PC only, not in a car yet.
 

@@ -5,9 +5,9 @@ any gauge can show any of 46 values from the car, and one tap switches between w
 
 ![Sport Plus: a rev strip and shift lights across the top, the gear in the middle, tyres on the left](docs/images/sport-plus.png)
 
-> **Tested in one car so far.** 0.4.1 was driven and works. What 0.5 and 0.6 add (colour sets, colours after dark, three
-> new middles, the 720S, Senna and 750S looks, nine new values) was only checked on a PC, on the car's own Node version (8.16.2), with simulated signals. Try it parked
-> first, and see [what is not confirmed](#what-is-not-confirmed).
+> **Tested in one car so far.** 0.4.1 was driven and works. What 0.5 to 0.7 add (colour sets, colours after dark, three
+> new middles, the 720S, Senna and 750S looks, nine new values, the choice of right panel) was only checked on a PC with
+> simulated signals. Try it parked first, and see [what is not confirmed](#what-is-not-confirmed).
 
 **[Install](docs/install.md)** · **[Guide to every function](docs/guide.md)** · [Try it on a PC](#try-it-on-a-pc)
 
@@ -37,7 +37,7 @@ Then set it up for your car (time zone, units, redline): see the [full install g
 | **Sport** | **Sport Individual** |
 | ![Sport: a comet rev counter and a big orange gear](docs/images/sport.png) | ![Sport Individual: the race dash in M red with a G-force panel](docs/images/individual.png) |
 
-These are the defaults. Each mode can have any look, any of 25 colour sets (three in BMW M colours) and any left panel,
+These are the defaults. Each mode can have any look, any of 25 colour sets (three in BMW M colours) and any left and right panel,
 or keep BMW's own cluster. One set can take over after dark, and a switch gives the gauges the set's colours too.
 
 ### After the 720S, the Senna and the 750S
@@ -47,6 +47,20 @@ or keep BMW's own cluster. One set can take over after dark, and a switch gives 
 | ![720S: an orange glowing dial with the gear in the middle and the speed lower right](docs/images/look-720s.png) | ![Senna: an arched rev rail with three shift blocks, a very large gear and the car with its tyres](docs/images/look-senna.png) |
 | **750S** | |
 | ![750S: a straight white rev block with black numbers under it, the gear on a tray](docs/images/look-750s.png) | Pick them per drive mode, or tap the **Super Series** setup for all three. [What each one changes](docs/guide.md#looks) |
+
+### Mix and match
+
+The look, the colours, the left panel and the right panel are four separate choices for each drive mode.
+
+| 750S with the Senna's right side | Senna with framed bars |
+| --- | --- |
+| ![750S rev block and gear, with the Senna's car, tyres and gauges on the right](docs/images/mix-750s-senna.png) | ![Senna rev rail and gear, G-force on the left, four framed bars on the right](docs/images/mix-senna-bars.png) |
+| **Track in M colours with the 720S's right side** | **720S with the 750S's plain bars** |
+| ![Track look in M blue, with the 720S's curved gauges round the car on the right](docs/images/mix-track-720s.png) | ![720S dial, a list of values on the left, four plain bars on the right](docs/images/mix-720s-plain.png) |
+
+![The Drive modes page: look, colours, left panel and right panel for each mode](docs/images/page-modes.png)
+
+These pictures have **Hide BMW's gear letter** switched on; it is [off by default](docs/guide.md#settings). [All the panels](docs/guide.md#drive-modes)
 
 ## One-tap setups
 
@@ -100,7 +114,7 @@ Plus Artura, Road trip, Super Series and BMW orange. Change anything afterwards 
 
 ```
 node bench/server.js        # then open http://localhost:8090
-node test/run.js            # 45 checks; run the bench once first, it builds the app
+node test/run.js            # 53 checks; run the bench once first, it builds the app
 ```
 
 Needs Node and Python 3. The page shows the cluster, the drive modes, sliders for the car's values, and the settings page, which

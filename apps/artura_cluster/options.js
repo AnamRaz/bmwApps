@@ -21,6 +21,7 @@ styles.MODES.forEach((m) => {
     add('look', 'look', pairs(styles.LOOKS));
     add('colour', 'colours', [['own', 'Match the look']].concat(pairs(styles.SCHEMES, 'name')));
     add('panel', 'left panel', pairs(styles.PANELS));
+    add('right', 'right panel', pairs(styles.RIGHTS));
 });
 choice(styles.NIGHT, 'Colours after dark', [['day', 'Same as by day']].concat(pairs(styles.SCHEMES, 'name')), 'day');
 const values = [['off', 'Empty']].concat(pairs(gauges.LIST, 'name'));
