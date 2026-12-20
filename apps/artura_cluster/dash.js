@@ -183,11 +183,11 @@ class Dash {
     }
     /** An effect layer, kept as it is when the same shader is already there at the same place. */
     layer(name, box, fs, sets) {
-        const old = this.live[name], key = [box.x, box.y, box.w, box.h].join() + fs;
+        const old = this.live[name], z = box.z || Z[name], key = [box.x, box.y, box.w, box.h, z].join() + fs;
         let x = old;
         if (!old || old.key !== key) {
             if (old) { this.client.drop(old.ref); delete this.states[old.ref]; }
-            x = this.live[name] = { key, last: {}, ref: this.client.effect({ target: 'panel', klass: 'content', z: Z[name], x: box.x, y: box.y, w: box.w, h: box.h, fs }) };
+            x = this.live[name] = { key, last: {}, ref: this.client.effect({ target: 'panel', klass: 'content', z, x: box.x, y: box.y, w: box.w, h: box.h, fs }) };
         }
         Object.keys(sets || {}).forEach((u) => this.set(x, u, sets[u]));
         this.kept[name] = true;
@@ -225,8 +225,9 @@ class Dash {
         ['line', 'alt', 'text', 'accent', 'hot', 'gear', 'warn', 'cold', 'go', 'empty', 'full'].forEach((n, i) => sc[n].forEach((v, k) => { pal[i * 4 + k] = v; }));
         const pa = this.asset('pal', 16, 1, 'rgba8', pal);
 
-        const main = s.dial || s.strip;
+        const main = s.dial || s.strip, had = this.live.dial;
         const dial = this.layer('dial', main, main.fs, ring);
+        if (s.strip && s.strip.art && dial !== had) c.bind(dial.ref, 'u_art', aa);       // the 750S look's strip reads the numbers under it
         if (!dial.glide) { dial.glide = new Glide(this.get('needle')); dial.pathAt = 0; this.setClock(dial.ref); }
         if (s.lamps) this.layer('lamps', s.lamps, s.lamps.fs, { u_a: c01(sc.lights[0]), u_b: c01(sc.lights[1]), u_c: c01(sc.lights[2]), u_flash: [0] });
         const heat = { u_warn: c01(sc.warn), u_hot: c01(sc.hot) };
@@ -247,7 +248,7 @@ class Dash {
         this.indicate();
         const panel = this.get(styles.key('panel', mode)), ids = [].concat(s.bars ? s.bars.ids : [], ['read1', 'read2'].map((k) => this.get(k)), s.left && s.left.ids ? ['boost'] : [],
             panel === 'list' ? styles.SLOTS.slice(6).map((k) => this.get(k)) : []);
-        const peaks = panel === 'perf' || panel === 'gforce' || ids.some((id) => /^peak/.test(id));     // the BC button is only read while it has something to clear
+        const peaks = panel === 'perf' || panel === 'gforce' || ids.some((id) => /^(peak|sprint)/.test(id));     // the BC button is only read while it has something to clear
         this.feed.need(gauges.needs(ids).concat(this.get('show48') ? ['b48', 'b48a'] : [], peaks && this.get('bcReset') ? ['bc'] : []));
         this.log.info('showing ' + mode + ': ' + look + ', ' + colour + ', ' + Object.keys(this.live).length + ' layers, drawn in ' + Math.round(time() - t0) + ' ms');
         if (first && this.get('sweep')) this.sweep();

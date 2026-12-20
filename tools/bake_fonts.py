@@ -22,6 +22,7 @@ FONTS = {
     'lg': (25, 600, 87.5, TEXT),        # dial numbers
     'speedL': (126, 250, 87.5, DIGITS + '-'),
     'speedS': (78, 250, 87.5, DIGITS + '-'),
+    'speedB': (62, 650, 125, DIGITS + '-'),              # beside the gear in the 720S and Senna looks
     'gearL': (168, 450, 87.5, DIGITS + 'PRNDSM-'),
     'gearS': (52, 500, 87.5, DIGITS + 'PRNDSM-'),
     'gearXL': (232, 450, 87.5, DIGITS + 'PRNDSM-'),     # Shift focus

@@ -8,7 +8,7 @@
  */
 const isNum = (v) => typeof v === 'number' && isFinite(v);
 
-const GROUPS = ['Temperatures', 'Pressures', 'Engine', 'Tyres', 'Trip', 'Peaks'];
+const GROUPS = ['Temperatures', 'Pressures', 'Engine', 'Tyres', 'Trip', 'Peaks', 'Driving'];
 /** id -> { group, name (settings page), tag (on the dash), icon, kind, min, max, need (control-unit reads),
  *   cold: blue below; hot: red from here up; low: red from here down; warn: yellow this far before hot (-) or low (+);
  *   norm: [from, to] once warm, the middle of the bar, never yellow;
@@ -29,6 +29,7 @@ const LIST = {
     torque: { group: 2, name: 'Torque', tag: 'TORQUE', icon: 'torque', kind: 'torque', min: 0, max: (get) => get('engineNm') },
     rpm: { group: 2, name: 'Engine speed', tag: 'RPM', icon: 'torque', kind: 'count', min: 0, max: (get) => get('redline') },
     throttle: { group: 2, name: 'Throttle', tag: 'THROTTLE', icon: 'power', kind: 'pct', min: 0, max: 100, need: ['throttle'] },
+    engineLoad: { group: 2, name: 'Engine load', tag: 'LOAD', icon: 'power', kind: 'pct', min: 0, max: 100 },
     timing: { group: 2, name: 'Ignition timing', tag: 'TIMING', icon: 'power', kind: 'deg', min: -10, max: 50, need: ['timing'] },
     volts: { group: 2, name: '12 V supply', tag: 'VOLTS', icon: 'battery', kind: 'volt', min: 10, max: 16, warn: 0.4, low: 11.8, need: ['volts'] },
     b48: { group: 2, name: '48 V battery', tag: '48V', icon: 'battery', kind: 'pct', min: 0, max: 100, warn: 10, low: 15, need: ['b48'] },
@@ -38,17 +39,27 @@ const LIST = {
 
     range: { group: 4, name: 'Range', tag: 'RANGE', icon: 'fuel', kind: 'dist', min: 0, max: 700, warn: 40, low: 60 },
     fuel: { group: 4, name: 'Fuel level', tag: 'FUEL', icon: 'fuel', kind: 'pct', min: 0, max: 100, warn: 8, low: 12 },
+    fuelVol: { group: 4, name: 'Fuel in the tank', tag: 'FUEL', icon: 'fuel', kind: 'volume', min: 0, max: (get) => get('tankLitres') },
     speed: { group: 4, name: 'Speed', tag: 'SPEED', icon: 'torque', kind: 'speed', min: 0, max: 280 },
     tripKm: { group: 4, name: 'Trip distance', tag: 'TRIP', icon: 'flag', kind: 'dist1', min: 0, max: 500 },
     tripMin: { group: 4, name: 'Driving time', tag: 'TIME', icon: 'flag', kind: 'time', min: 0, max: 240 },
     tripAvg: { group: 4, name: 'Average speed', tag: 'AVG', icon: 'flag', kind: 'speed', min: 0, max: 200 },
 
-    gLat: { group: 5, name: 'Cornering g', tag: 'LAT G', icon: 'tyre', kind: 'g', min: 0, max: 1.5 },
     peakG: { group: 5, name: 'Peak cornering g', tag: 'MAX G', icon: 'tyre', kind: 'g', min: 0, max: 1.5 },
     peakPower: { group: 5, name: 'Peak power', tag: 'PEAK', icon: 'power', kind: 'power', min: 0, max: (get) => get('engineKw') },
     peakTorque: { group: 5, name: 'Peak torque', tag: 'MAX TQ', icon: 'torque', kind: 'torque', min: 0, max: (get) => get('engineNm') },
     peakBoost: { group: 5, name: 'Peak boost', tag: 'MAX BST', icon: 'boost', kind: 'press', min: 0, max: (get, feed) => feed.boostTop(), need: ['boostAbs', 'baro'] },
     peakSpeed: { group: 5, name: 'Top speed', tag: 'V-MAX', icon: 'torque', kind: 'speed', min: 0, max: 280 },
+    peakRpm: { group: 5, name: 'Highest revs', tag: 'MAX RPM', icon: 'torque', kind: 'count', min: 0, max: (get) => get('redline') },
+
+    gLat: { group: 6, name: 'Cornering g', tag: 'LAT G', icon: 'tyre', kind: 'g', min: 0, max: 1.5 },
+    gAccel: { group: 6, name: 'Accelerating g', tag: 'ACCEL G', icon: 'power', kind: 'g', min: 0, max: 1.2 },
+    gBrake: { group: 6, name: 'Braking g', tag: 'BRAKE G', icon: 'tyre', kind: 'g', min: 0, max: 1.2 },
+    peakAccel: { group: 6, name: 'Peak accelerating g', tag: 'MAX ACC', icon: 'power', kind: 'g', min: 0, max: 1.2 },
+    peakBrake: { group: 6, name: 'Peak braking g', tag: 'MAX BRK', icon: 'tyre', kind: 'g', min: 0, max: 1.2 },
+    // from a standstill to 60 mph, or to 100 km/h in a car shown in km/h (feed.js _sprint)
+    sprint: { group: 6, name: '0-60 mph or 0-100 km/h', tag: 'SPRINT', icon: 'flag', kind: 'sec', min: 0, max: 12 },
+    sprintBest: { group: 6, name: 'Best sprint', tag: 'BEST', icon: 'flag', kind: 'sec', min: 0, max: 12 },
 };
 [['FL', 'front left'], ['FR', 'front right'], ['RL', 'rear left'], ['RR', 'rear right']].forEach((c) => {
     LIST['tyreP' + c[0]] = { group: 3, name: 'Pressure ' + c[1], tag: c[0] + ' PRESS', icon: 'tyre', kind: 'press', min: 1.5, max: 3.5, tyre: c[0] };
@@ -60,7 +71,7 @@ function text(kind, v, u) {
     const us = u.system === 'us', miles = u.system !== 'metric', psi = u.press === 'psi';
     const unit = {
         temp: us ? '°F' : '°C', press: psi ? 'psi' : 'bar', bar: psi ? 'psi' : 'bar', kpa: 'kPa', dist: miles ? 'mi' : 'km', dist1: miles ? 'mi' : 'km',
-        speed: miles ? 'mph' : 'km/h', power: { hp: 'hp', ps: 'PS', kw: 'kW' }[u.power], torque: us ? 'lb-ft' : 'Nm', pct: '%', g: 'g', volt: 'V', deg: '°', time: 'h', count: 'rpm',
+        speed: miles ? 'mph' : 'km/h', power: { hp: 'hp', ps: 'PS', kw: 'kW' }[u.power], torque: us ? 'lb-ft' : 'Nm', pct: '%', g: 'g', volt: 'V', deg: '°', time: 'h', count: 'rpm', sec: 's', volume: us ? 'gal' : 'L',
     }[kind] || '';
     if (!isNum(v)) return ['--', unit];
     const r = (x) => String(Math.round(x) || 0);
@@ -73,6 +84,8 @@ function text(kind, v, u) {
         case 'power': return [r(u.power === 'hp' ? v * 1.34102 : u.power === 'ps' ? v * 1.35962 : v), unit];
         case 'torque': return [r(us ? v * 0.737562 : v), unit];
         case 'g': return [v.toFixed(2), unit];
+        case 'sec': return [v.toFixed(1), unit];
+        case 'volume': return [r(us ? v / 3.785412 : v), unit];
         case 'volt': return [v.toFixed(1), unit];
         case 'time': { const m = Math.floor(v); return [Math.floor(m / 60) + ':' + (m % 60 < 10 ? '0' : '') + m % 60, unit]; }
         default: return [r(v), unit];

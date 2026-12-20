@@ -1,7 +1,7 @@
 'use strict';
 /**
- * scene.js - what each look draws and where, traced from photographs of the McLaren Artura's display (README,
- * "Where the design comes from") and scaled to the 1920x720 cluster.
+ * scene.js - what each look draws and where, after photographs of the McLaren Artura's display and, for the looks in OWN_RIGHT
+ * and the 750S, of those cars' own (README, "Where the design comes from"), scaled to the 1920x720 cluster.
  *
  *   build(art, o) draws the static picture into art and returns the live parts:
  *   { dial | strip, lamps, pow, bars, left, turnL, turnR, digits: where each moving layer goes and its shader,
@@ -27,6 +27,7 @@ const BARS = [{ c: 1396, w: 16 }, { c: 1488, w: 16 }, { c: 1604, w: 48 }, { c: 1
 const GLOW = 26;                                         // room around the bars for full boost's glow
 const TURN = { w: 88, h: 68, pad: 8 };                     // our turn signals
 const LAMPS = 15;
+const OWN_RIGHT = { s720: true, senna: true };              // looks with their own right side: the car and its tyres between the gauges
 const RAD = Math.PI / 180;
 
 const polar = (a, r) => [CX + Math.sin(a * RAD) * r, CY - Math.cos(a * RAD) * r];
@@ -99,11 +100,12 @@ function layText(name, str, cx, n) {
 
 function build(art, o) {
     const look = o.look, get = o.get, feed = o.feed, u = o.units, track = look === 'track';
+    const s720 = look === 's720', senna = look === 'senna', s750 = look === 's750', flat = track || senna || s750, newer = s720 || senna || s750;      // flat: the revs run across the top
     const camera = get('cameraNotch') === true, strip = get('keepStrip') !== true;       // strip: the bottom 60 px are ours
     // the middle: 'look' (Sport and Track the gear, else the speed), 'speed', 'gear', 'power' (a meter round the speed),
     // 'shift' (the gear as big as it gets, big shift lights) or 'minimal' (the speed and the gear, nothing more)
     const centre = get('centre') || 'look', huge = centre === 'shift', meter = centre === 'power', minimal = centre === 'minimal';
-    const bigGear = centre === 'gear' || huge || (centre === 'look' && (look === 'sport' || track));
+    const bigGear = centre === 'gear' || huge || (centre === 'look' && (look === 'sport' || track || newer));
     const cells = [], out = { cells };
     const label = (s, x, y, opt) => art.text('xs', s, x, y, PAL.DIM, Object.assign({ align: 'center', spacing: 1 }, opt));
     const cell = (id, x, y, w, h, ms, key, draw) => cells.push({ id, x: Math.round(x), y: Math.round(y), w: Math.round(w), h: Math.round(h), ms, key, draw });
@@ -117,12 +119,33 @@ function build(art, o) {
     };
 
     /* ---------- the frame ---------- */
-    const top = track && !camera ? 172 : 140;
+    const top = senna && !camera ? 220 : (track || s750) && !camera ? 172 : 140, down = senna && !camera ? 22 : 0;       // down: what the panels' first rows give way
     const L = [[140, top], [582, top], [624, top + 26]], LB = [[246, 621], [596, 621], [630, 592]];
-    [L, LB, mirror(L), mirror(LB)].forEach((p) => art.path(p, FRAME, PAL.LINE));
+    // a frame line of the newer looks: its corners rounded, fading in from its first, outer end
+    const soft = (pts, pal) => {
+        const o_ = [pts[0]], x0 = pts[0][0];
+        for (let i = 1; i < pts.length - 1; i++) {
+            const at = (q, d) => { const l = Math.hypot(q[0] - pts[i][0], q[1] - pts[i][1]), k = Math.min(0.5, d / l); return [pts[i][0] + (q[0] - pts[i][0]) * k, pts[i][1] + (q[1] - pts[i][1]) * k]; };
+            const a = at(pts[i - 1], 22), b = at(pts[i + 1], 22);
+            for (let k = 0; k <= 8; k++) { const t = k / 8, n = 1 - t; o_.push([0, 1].map((j) => n * n * a[j] + 2 * n * t * pts[i][j] + t * t * b[j])); }
+        }
+        o_.push(pts[pts.length - 1]);
+        const fine = [o_[0]];
+        for (let i = 1; i < o_.length; i++) { const p = o_[i - 1], q = o_[i], n = i === 1 ? Math.max(1, Math.ceil(Math.abs(q[0] - p[0]) / 14)) : 1; for (let k = 1; k <= n; k++) fine.push([p[0] + (q[0] - p[0]) * k / n, p[1] + (q[1] - p[1]) * k / n]); }
+        for (let i = 1; i < fine.length; i++) art.line(fine[i - 1][0], fine[i - 1][1], fine[i][0], fine[i][1], 2, pal, Math.min(1, Math.abs(fine[i][0] - x0) / 130));
+    };
+    if (senna) {
+        // long hairlines that dip towards the gear above and rise to it below
+        const S = [[140, top], [520, top], [576, top + 5], [640, top + 18]], SB = [[246, 621], [610, 621], [656, 608], [690, 582], [716, 546]];
+        [S, SB, mirror(S), mirror(SB)].forEach((p) => soft(p, PAL.LINE));
+    } else if (s750) {
+        // nothing above; below a step up and down again
+        const S = [[214, 640], [244, 612], [640, 612], [668, 640], [730, 640]];
+        [S, mirror(S)].forEach((p) => soft(p, PAL.LINE));
+    } else [L, LB, mirror(L), mirror(LB)].forEach((p) => (s720 ? soft(p, PAL.ACCENT) : art.path(p, FRAME, PAL.LINE)));
     const up = [[762, 225], [804, 253], [1116, 253], [1158, 225]], low = [[762, 502], [804, 474], [1116, 474], [1158, 502]];
-    if (!track && !minimal && !meter) art.path(up, FRAME, PAL.LINE);
-    if (!minimal && !huge) art.path(low, FRAME, PAL.LINE);
+    if (!flat && !newer && !minimal && !meter) art.path(up, FRAME, PAL.LINE);
+    if (!newer && !minimal && !huge) art.path(low, FRAME, PAL.LINE);
 
     /* ---------- the rev counter ---------- */
     const steps = Math.round(o.max / 1000), from = (at, z) => at >= z - 1e-6;
@@ -139,6 +162,42 @@ function build(art, o) {
         if (!camera) label('RPM x1000', CX, 178);
         if (get('shiftStyle') !== 'off') out.lamps = huge && !camera ? { x: x0, y: y0 - 36, w, h: 32 } : { x: x0, y: y0 - (camera ? 26 : 32), w, h: camera ? 18 : 22 };
         out.pow = get('powerArc') && strip && !meter ? { x: 780, y: 672, w: 360, h: 6, fs: shaders.rows({ w: 360, h: 6, rows: [0], bh: 6 }) } : null;
+    } else if (senna) {
+        // the scale on a shallow arch: rise() is how much lower a place on it is than its middle
+        const x0 = camera ? 680 : 400, w = W - 2 * x0, sag = camera ? 14 : 40, y0 = camera ? 146 : 68, rail = camera ? 26 : 38, glow = camera ? 44 : 60, side = camera ? 40 : 70;
+        const rise = (x) => Math.pow((x - CX) / (w / 2), 2) * sag, low_ = Math.ceil(rise(x0 - side));
+        out.strip = { x: x0 - side, y: y0 - 6, w: w + 2 * side, h: 6 + low_ + rail + glow, fs: shaders.arch({ w: w + 2 * side, h: 6 + low_ + rail + glow, x0: side, x1: side + w, top: 6, sag, rail, glow, n: steps }) };
+        for (let i = 1; i <= steps; i++) { const x = x0 + w * i / steps; art.text(camera ? 'md' : 'lg', i, x, y0 + rise(x) + rail + (camera ? 28 : 36), zone(i / steps) || PAL.TEXT, { align: 'center' }); }
+        if (!camera) { art.text('xs', 'RPM', 1590, 190, PAL.DIM, { align: 'center', spacing: 1 }); art.text('xs', 'x1000', 1590, 205, PAL.DIM, { align: 'center' }); }
+        if (get('shiftStyle') !== 'off') {
+            const lw = camera ? 460 : 900, tall = huge && !camera ? 30 : camera ? 14 : 20, drop = Math.pow(lw / w, 2) * sag;
+            out.lamps = { x: CX - lw / 2, y: y0 - 10 - tall, w: lw, h: Math.ceil(tall + drop), sag, reach: w / 2, blocks: true };
+        }
+        out.pow = get('powerArc') && strip && !meter ? { x: 780, y: 672, w: 360, h: 6, fs: shaders.rows({ w: 360, h: 6, rows: [0], bh: 6 }) } : null;
+    } else if (s750) {
+        const x0 = camera ? 680 : 420, w = W - 2 * x0, y0 = camera ? 140 : 68, h = camera ? 36 : 52, in_ = camera ? 34 : 60, sx = x0 + in_, sw = w - in_ - (camera ? 26 : 40);
+        out.strip = { x: x0, y: y0, w: sx + sw - x0 + 18, h, z: 21, art: true, fs: shaders.block({ x: x0, y: y0, w: sx + sw - x0 + 18, h, x0: in_, x1: in_ + sw }) };       // z: over the numbers, which it turns black
+        for (let i = 0; i <= steps * 4; i++) {
+            const x = sx + sw * i / (steps * 4), pal = zone(i / (steps * 4)) || PAL.TEXT;
+            if (i % 4 === 0) art.text(camera ? 'md' : 'lg', i / 4, x, y0 + h / 2 + (camera ? 10 : 12.5), pal, { align: 'center' });
+            else art.line(x, y0 + h / 2 - 5, x, y0 + h / 2 + 5, 1.6, pal, 0.6);
+        }
+        if (!camera) label('RPM x1000', CX, 146);
+        if (get('shiftStyle') !== 'off') { const tall = huge && !camera ? 24 : 10; out.lamps = { x: x0, y: y0 - 8 - tall, w, h: tall, blocks: true }; }
+        out.pow = get('powerArc') && strip && !meter ? { x: 780, y: 672, w: 360, h: 6, fs: shaders.rows({ w: 360, h: 6, rows: [0], bh: 6 }) } : null;
+        // the tray the gear stands on
+        if (!minimal && !meter) {
+            art.poly([[804, 480], [1116, 480], [1150, 508], [770, 508]], PAL.LINE, 0.22);
+            art.line(804, 480, 1116, 480, 2.4, PAL.ACCENT).path([[804, 480], [770, 508]], 1.6, PAL.LINE, 0.8).path([[1116, 480], [1150, 508]], 1.6, PAL.LINE, 0.8);
+        }
+    } else if (s720) {
+        out.strip = { x: CX - 326, y: CY - 324, w: 652, h: 648, fs: shaders.flare({ w: 652, h: 648, cx: 326, cy: 324, r: R, n: steps, inner: meter ? 0.64 : 0.47 }) };
+        for (let i = 1; i <= steps; i++) { const p = polar(180 + 270 * i / steps, R * 0.725); art.text('lg', i, p[0], p[1] + 12.5, zone(i / steps) || PAL.TEXT, { align: 'center' }); }
+        art.text('xs', 'RPM', 1240, 398, PAL.DIM, { align: 'center', spacing: 1 }); art.text('xs', 'x1000', 1240, 413, PAL.DIM, { align: 'center' });
+        // the notch at the bottom, where the scale starts
+        if (!minimal) art.path([[874, 660], [890, 588], [896, 582], [1024, 582], [1030, 588], [1046, 660]], FRAME, PAL.ACCENT);
+        if (get('shiftRow') || huge) if (get('shiftStyle') !== 'off' && !camera) out.lamps = huge ? { x: 700, y: 15, w: 520, h: 26 } : { x: 710, y: 17, w: 500, h: 18 };
+        if (get('powerArc') && bigGear) { out.pow = { x: 1076, y: 590, w: 160, h: 6, fs: shaders.rows({ w: 160, h: 6, rows: [0], bh: 6 }) }; label('POWER', 1156, 616); }
     } else {
         const arc = get('powerArc') && strip && !meter;
         out.dial = { x: CX - 326, y: CY - 318, w: 652, h: 648, fs: shaders.dial({ w: 652, h: 648, cx: 326, cy: 318, r: R, look, arc }) };
@@ -163,34 +222,58 @@ function build(art, o) {
         if ((get('shiftRow') || huge) && get('shiftStyle') !== 'off' && !camera) out.lamps = huge ? { x: 660, y: 16, w: 600, h: 32 } : { x: 690, y: 20, w: 540, h: 20 };
         if (arc) label('POWER', CX, 668);
     }
-    if (out.lamps) out.lamps.fs = shaders.lamps({ w: out.lamps.w, h: out.lamps.h, n: LAMPS, gap: track ? 8 : 6, style: get('shiftStyle') });
+    if (out.lamps) {
+        // these two cars have three whole blocks, left to right; outside in needs more lamps
+        const three = out.lamps.blocks && get('shiftStyle') === 'blocks';
+        out.lamps.fs = shaders.lamps({ w: out.lamps.w, h: out.lamps.h, n: three ? 3 : LAMPS, gap: three ? 5 : track ? 8 : 6, style: get('shiftStyle'), sag: out.lamps.sag, reach: out.lamps.reach });
+    }
 
     /* ---------- the turn signals: where nothing else is, left and right of the dial ---------- */
     if (get('turnArrows')) {
-        const tx = track ? 690 : 664, ty = track ? 262 : 152;
+        const tx = flat ? 690 : 664, ty = senna && camera ? 276 : flat ? 262 : 152;
         ['turnL', 'turnR'].forEach((n, i) => { out[n] = { x: (i ? 2 * CX - tx : tx) - TURN.w / 2, y: ty - TURN.h / 2, w: TURN.w, h: TURN.h, fs: shaders.turn(Object.assign({ right: !!i }, TURN)) }; });
     }
 
     /* ---------- the middle: the drive mode, the gear and the speed ---------- */
     const my = track ? (camera ? 248 : 226) : 206;
-    if (!minimal) cell('mode', 800, my - 20, 320, 44, 250, () => String(o.mode), (a) => {
-        const name = { eco: 'ECO PRO', comfort: 'COMFORT', sport: 'SPORT', plus: 'SPORT PLUS', individual: 'SPORT INDIVIDUAL' }[o.mode] || '';
+    const named = { eco: 'ECO PRO', comfort: 'COMFORT', sport: 'SPORT', plus: 'SPORT PLUS', individual: 'SPORT INDIVIDUAL' };
+    // the newer looks name it under the right side's line, beside BMW's gear letter
+    if (newer && !minimal) cell('mode', 1466, 629, 212, 28, 250, () => String(o.mode), (a) => {
+        const name = named[o.mode] || '', w = textWidth('sm', name, 1), stripe = o.scheme.stripe || ['ACCENT'], x = 1674 - w;
+        a.text('sm', name, 1674, 651, PAL.TEXT, { align: 'right', spacing: 1 });
+        stripe.map((n) => PAL[n]).forEach((c, i) => a.rrect(x - 10 - (stripe.length - 1 - i) * 7, 635, 4, 16, 1, c));
+    });
+    if (!newer && !minimal) cell('mode', 800, my - 20, 320, 44, 250, () => String(o.mode), (a) => {
+        const name = named[o.mode] || '';
         const stripe = o.scheme.stripe, w = textWidth('md', name, 2);
         a.text('md', name, CX + (stripe ? 20 : 0), my, PAL.TEXT, { align: 'center', spacing: 2 });
         // three slanted bars in the M colours
         if (stripe) stripe.map((n) => PAL[n]).forEach((c, i) => { const x = CX - w / 2 - 28 + i * 11; a.poly([[x + 6, my - 20], [x + 14, my - 20], [x + 8, my], [x, my]], c); });
     });
-    const dy = track ? 4 : 0, gearY = (huge ? 496 : bigGear ? 448 : 560) + dy, speedY = (huge ? 590 : bigGear ? 580 : 424) + dy;
-    const sf = bigGear ? 'speedS' : 'speedL', gf = huge ? 'gearXL' : bigGear ? 'gearL' : 'gearS', ss = sheet(sf), gs = sheet(gf);
-    const D = { x: 760, y: 244, w: 400, h: 352 };
+    const dy = flat ? 4 : 0;
+    let gearY = (huge ? 496 : bigGear ? 448 : 560) + dy, speedY = (huge ? 590 : bigGear ? 580 : 424) + dy, gearAt = CX, speedAt = CX, aside = false;       // aside: the smaller of the two stands lower right
+    // bold and wide beside the gear of the 720S and the Senna, as in those cars; thin elsewhere
+    let sf = bigGear ? 'speedS' : 'speedL', gf = huge ? 'gearXL' : bigGear ? 'gearL' : 'gearS';
+    if (newer && !meter && !minimal) {
+        const big = bigGear && (huge || flat) && !(camera && senna);
+        if (big) gf = 'gearXL';
+        if (s750) { if (bigGear) { gearY = big ? 450 : 446; speedY = 594; } }
+        else if (bigGear) {
+            aside = true; sf = 'speedB';
+            gearAt = senna ? 930 : CX; gearY = s720 ? (huge ? 477 : 445) : camera ? 470 : 464;
+            speedAt = senna ? 1096 : 1156; speedY = s720 ? 540 : 590;
+        } else { aside = true; speedY = s720 ? 424 : 440; gearAt = senna ? 1096 : 1140; gearY = s720 ? 545 : 590; }
+    }
+    const ss = sheet(sf), gs = sheet(gf), wordY = speedY + (bigGear ? 28 : 34);
+    const D = newer ? { x: 780, y: 200, w: 480, h: 400 } : { x: 760, y: 244, w: 400, h: 352 };
     out.digits = {
         x: D.x, y: D.y, w: D.w, h: D.h, speedFont: sf, gearFont: gf,
-        speedX: CX - D.x, gearX: CX - D.x - (bigGear || minimal ? 0 : 28), midX: CX - D.x,       // midX: a letter, with no programme next to it
+        speedX: speedAt - D.x, gearX: gearAt - D.x - (bigGear || minimal || aside ? 0 : 28), midX: gearAt - D.x,       // midX: a letter, with no programme next to it
         fs: shaders.digits(D, { y: speedY + ss.top - D.y, aw: ss.w, ah: ss.h }, { y: gearY + gs.top - D.y, aw: gs.w, ah: gs.h, tall: gs.tall, row: ROW }),
     };
-    art.text('sm', text('speed', 0, u)[1], CX, bigGear ? speedY + 28 : speedY + 34, PAL.DIM, { align: 'center' });
+    art.text('sm', text('speed', 0, u)[1], speedAt, wordY, PAL.DIM, { align: 'center' });
     // next to a gear number, the programme: D in a plain frame, S in the gear's colour, M filled in
-    const px = huge ? 1074 : bigGear ? 1050 : 972, py = gearY - 46, prog = () => program(feed, o.mode), driving = () => /\d/.test(gearText(feed.car.data(), ''));
+    const px = !newer || meter || minimal || (s750 && !bigGear) ? (huge ? 1074 : bigGear ? 1050 : 972) : aside && !bigGear ? gearAt + 32 : gearAt + (gf === 'gearXL' ? 114 : 90), py = s750 && bigGear ? gearY - 140 : s720 && huge ? gearY - 84 : gearY - 46, prog = () => program(feed, o.mode), driving = () => /\d/.test(gearText(feed.car.data(), ''));
     if (!minimal) cell('prog', px, py, 48, 48, 100, () => (driving() ? prog() : ''), (a) => {
         if (!driving()) return;
         const p = prog();
@@ -210,8 +293,8 @@ function build(art, o) {
 
     /* ---------- cruise control, under all of it: green while it holds the speed, grey while it stands by ---------- */
     if (get('cruise')) {
-        const miles = u.system !== 'metric', now = () => feed.cruise(miles), cy = bigGear ? 636 : 615;
-        cell('cruise', CX - 80, cy - 16, 160, 32, 200, () => { const c = now(); return c ? c.on + '|' + c.set : ''; }, (a) => {
+        const miles = u.system !== 'metric', now = () => feed.cruise(miles), cy = s720 ? 624 : s750 && bigGear ? 644 : bigGear || newer ? 636 : 615;
+        cell('cruise', CX - (s720 ? 70 : 80), cy - 16, s720 ? 140 : 160, 32, 200, () => { const c = now(); return c ? c.on + '|' + c.set : ''; }, (a) => {
             const c = now();
             if (!c) return;
             const n = c.set === null ? '' : String(c.set), wn = n ? textWidth('md', n) : 0, wu = n ? textWidth('xs', text('speed', 0, u)[1]) : 0, x = CX - (30 + (n ? 8 + wn + 5 + wu : 0)) / 2;
@@ -224,12 +307,13 @@ function build(art, o) {
 
     /* ---------- right: four bars, two readouts, the 48 V battery ---------- */
     const slots = SLOTS.map((s) => get(s)), shown = [];
-    BARS.forEach((b, i) => {
+    if (OWN_RIGHT[look]) rightSide();
+    else BARS.forEach((b, i) => {
         const g = LIST[slots[i]];
         if (!g) return;
         const fat = b.w > 20;
         shown.push({ id: slots[i], x: b.c - b.w / 2, w: b.w, heat: !!g.rise });
-        art.rrect(b.c - b.w / 2 - 5, BAR_Y - 5, b.w + 10, BAR_H + 10, 3, PAL.LINE, fat ? 0.9 : 0.6, 1.5);
+        if (!s750) art.rrect(b.c - b.w / 2 - 5, BAR_Y - 5, b.w + 10, BAR_H + 10, 3, PAL.LINE, fat ? 0.9 : 0.6, 1.5);
         // beside the bar, the middle: where a warm engine should be
         if (g.norm) [-1, 1].forEach((s) => art.rrect(b.c + s * (b.w / 2 + 11) - 2.5, BAR_Y + BAR_H * (1 - MIDDLE[1]), 5, BAR_H * (MIDDLE[1] - MIDDLE[0]), 1.5, PAL.TEXT, 0.85));
         icons.draw(art, g.icon, b.c, BAR_Y + BAR_H + 32, 30, PAL.TEXT);
@@ -247,7 +331,89 @@ function build(art, o) {
             fs: shaders.bars({ w, h: BAR_H, pad: GLOW, bars: shown.map((b) => ({ x: b.x - x0, w: b.w, heat: b.heat })) }),
         };
     }
-    [[slots[4], 1442], [slots[5], 1661]].forEach((s, i) => {
+    /**
+     * The right side of the 720S and the Senna looks: the car from above with its tyres. 720S: bars 1 and 2 bow round it, 3 and 4 lie
+     * below. Senna: bars 1 to 3 are the boxes on the car, with their values beside it, and bar 4 stands at the edge.
+     */
+    function rightSide() {
+        const cx = s720 ? 1540 : 1452, cy = s720 ? 290 : camera ? 350 : 390, half = s720 ? 100 : 122, bars = [];
+        plan(cx, cy, half);
+        ['FL', 'FR', 'RL', 'RR'].forEach((c, i) => {
+            const left = i % 2 === 0, front = i < 2, y = Math.round(cy + (front ? -0.56 : 0.56) * half), wheel = Math.ceil(half * 0.46), far_ = wheel + (s720 ? 66 : 82), x = left ? cx - far_ : cx + wheel;
+            cell('car' + c, x, y - 30, far_ - wheel, 60, 1000, () => ['tyreP', 'tyreT'].map((k) => keyOf(k + c)()).join('|'), (a) => {
+                const p = read('tyreP' + c, feed, get, u), t = read('tyreT' + c, feed, get, u), al = { align: left ? 'right' : 'left' };
+                const worst = ['hot', 'warn', 'cold', 'ok'].filter((s) => p.state === s || t.state === s)[0], tx = left ? cx - wheel - 22 : cx + wheel + 22;
+                a.rrect(left ? cx - wheel - 14 : cx + wheel + 2, y - 20, 12, 40, 4, tone(worst), p.value === null ? 0.5 : worst === 'ok' ? 0.8 : 1, worst && worst !== 'ok' ? 0 : 2);
+                // pressure and temperature with a hairline between; on the Senna the rear has them the other way round
+                const P = ['md', p.text, tone(p.state)], T = ['sm', t.text + (isNum(t.value) ? '°' : ''), tone(t.state, PAL.DIM)], two = senna && !front ? [T, P] : [P, T];
+                a.text(two[0][0], two[0][1], tx, y - 4, two[0][2], al); a.text(two[1][0], two[1][1], tx, y + (two[1][0] === 'md' ? 25 : 21), two[1][2], al);
+                if (senna) a.line(left ? tx - 44 : tx, y + 1, left ? tx : tx + 44, y + 1, 1, PAL.LINE, 0.9);
+            });
+        });
+        const add = (i, b) => { const g = LIST[slots[i]]; shown.push({ id: slots[i], heat: !!g.rise }); bars.push(Object.assign({ heat: !!g.rise }, b)); };
+        const put = (i, f, x, y, w, al) => cell('bar' + i, al === 'right' ? x - w : al === 'left' ? x : x - w / 2, y - (f === 'sm' ? 18 : 23), w, f === 'sm' ? 24 : 29, 200, keyOf(slots[i]), (a) => value(slots[i], x, y, a, f, al));
+        if (s720) {
+            [[1362, -14], [1718, 14]].forEach((b, i) => {
+                const g = LIST[slots[i]], y = 206, h = 170;
+                if (!g) return;
+                const bow = (k) => b[0] + b[1] * (1 - Math.pow(2 * k - 1, 2));       // where the bar's middle is, k of the way up
+                add(i, { x: b[0] - 7, y, w: 14, h, bulge: b[1], parts: 8 });
+                if (g.norm) [-1, 1].forEach((s) => art.rrect(bow(0.5) + s * 15 - 2.5, y + h * (1 - MIDDLE[1]), 5, h * (MIDDLE[1] - MIDDLE[0]), 1.5, PAL.TEXT, 0.85));
+                put(i, 'md', b[0], 190, 124);
+                icons.draw(art, g.icon, b[0], 402, 28, PAL.TEXT); label(g.tag, b[0], 434, { spacing: 0.6 });
+            });
+            [462, 503].forEach((y, k) => {
+                const i = k + 2, g = LIST[slots[i]];
+                if (!g) return;
+                add(i, { x: 1402, y: y - 6, w: 220, h: 12, across: true });
+                icons.draw(art, g.icon, 1306, y, 26, PAL.TEXT); label(g.tag, 1392, y + 5, { align: 'right', spacing: 0 });
+                [0, 0.25, 0.5, 0.75, 1].forEach((q) => art.line(1402 + 220 * q, y + 8, 1402 + 220 * q, y + 12, 1.4, PAL.TEXT, 0.6));
+                put(i, 'md', 1634, y + 10, 126, 'left');
+            });
+        } else {
+            const step = Math.round(half * 0.36);
+            [0, 1, 2].forEach((i) => {
+                const g = LIST[slots[i]], y = cy + (i - 1) * step, box_ = 36;
+                if (!g) return;
+                cell('box' + i, cx - box_ / 2, y - box_ / 2, box_, box_, 250, () => read(slots[i], feed, get, u).state, (a) => {
+                    const c = tone(read(slots[i], feed, get, u).state);
+                    a.rrect(cx - box_ / 2 + 1, y - box_ / 2 + 1, box_ - 2, box_ - 2, 5, c, 0.9, 2); icons.draw(a, g.icon, cx, y, 22, c);
+                });
+                const vy = cy + (i - 1) * 78;
+                label(g.tag, 1594, vy - 16, { align: 'left', spacing: 0.6 }); put(i, 'md', 1594, vy + 10, 118, 'left');
+                add(i, { x: 1594, y: vy + 18, w: 110, h: 5, across: true });
+            });
+            const g = LIST[slots[3]];
+            if (g) {
+                const y = cy - 88, h = 170;
+                add(3, { x: 1744, y, w: 14, h, parts: 8 });
+                for (let k = 0; k <= 4; k++) art.line(1762, y + h * k / 4, 1768, y + h * k / 4, 1.6, PAL.TEXT, 0.7);
+                if (g.norm) art.rrect(1735, y + h * (1 - MIDDLE[1]), 5, h * (MIDDLE[1] - MIDDLE[0]), 1.5, PAL.TEXT, 0.85);
+                put(3, 'sm', 1751, y - 12, 96);
+                icons.draw(art, g.icon, 1751, y + h + 22, 26, PAL.TEXT); label(g.tag, 1751, y + h + 52, { spacing: 0.6 });
+            }
+        }
+        if (bars.length) {
+            const x0 = Math.floor(Math.min.apply(null, bars.map((b) => b.x + Math.min(0, b.bulge || 0)))) - GLOW, y0 = Math.min.apply(null, bars.map((b) => b.y)) - GLOW;
+            const w = Math.ceil(Math.max.apply(null, bars.map((b) => b.x + b.w + Math.max(0, b.bulge || 0)))) + GLOW - x0, h = Math.max.apply(null, bars.map((b) => b.y + b.h)) + GLOW - y0;
+            out.bars = { x: x0, y: y0, w, h, ids: shown.map((b) => b.id), heat: shown.some((b) => b.heat), fs: shaders.shapes({ w, h, pad: GLOW, bars: bars.map((b) => Object.assign({}, b, { x: b.x - x0, y: b.y - y0 })) }) };
+        }
+        shown.length = 0;                                  // not the four upright ones below
+        // the two readouts in one line
+        [[slots[4], 1320], [slots[5], 1530]].forEach((s, i) => {
+            if (!LIST[s[0]]) return;
+            label(LIST[s[0]].tag, s[1], 552, { align: 'left', spacing: 0.4 });
+            const tx = s[1] + Math.ceil(textWidth('xs', LIST[s[0]].tag, 0.4)) + 10;
+            cell('read' + i, tx - 2, 530, s[1] + 204 - tx, 28, 250, keyOf(s[0]), (a) => value(s[0], tx, 554, a, 'md', 'left'));
+        });
+    }
+    /** A mid-engined car from above, nose up; half: half its length. */
+    function plan(cx, cy, half) {
+        const both = (pts, w, k) => [1, -1].forEach((s) => art.path(pts.map((p) => [cx + s * p[0] * half, cy + p[1] * half]), w, PAL.LINE, k));
+        both([[0, -1], [0.2, -0.97], [0.34, -0.86], [0.41, -0.66], [0.4, -0.42], [0.34, -0.2], [0.35, 0.08], [0.42, 0.34], [0.43, 0.7], [0.36, 0.92], [0.16, 0.99], [0, 1]], 2.2, 1);
+        if (s720) { both([[0, -0.46], [0.18, -0.4], [0.27, -0.16], [0.25, 0.16], [0.14, 0.48], [0, 0.56]], 1.8, 0.8); both([[0.18, -0.4], [0.3, -0.72]], 1.5, 0.6); both([[0.25, 0.16], [0.36, 0.4]], 1.5, 0.6); both([[0, -0.1], [0.26, -0.1]], 1.2, 0.4); } else { both([[0.2, -0.64], [0.26, -0.8]], 1.5, 0.7); both([[0.2, 0.62], [0.3, 0.84]], 1.5, 0.7); both([[0, 0.84], [0.3, 0.84]], 1.8, 0.8); both([[0, -0.72], [0.2, -0.64], [0.26, -0.4]], 1.5, 0.6); }
+    }
+    if (!OWN_RIGHT[look]) [[slots[4], 1442], [slots[5], 1661]].forEach((s, i) => {
         if (!LIST[s[0]]) return;
         label(LIST[s[0]].tag, s[1], 515);
         cell('read' + i, s[1] - (i ? 57 : 100), 522, i ? 114 : 200, 30, 250, keyOf(s[0]), (a) => value(s[0], s[1], 546, a, 'md'));
@@ -271,7 +437,7 @@ function build(art, o) {
     /* ---------- left: the panel the drive mode asks for ---------- */
     const panel = { tyres, perf, gforce, trip, list }[o.panel];
     if (panel) panel();
-    function head(name) { label(name, 200, top + 32, { align: 'left', spacing: 2 }); }
+    function head(name) { label(name, 200, down ? top - 14 : top + 32, { align: 'left', spacing: 2 }); }
     function tyres() {
         head('TYRES');
         const cx = 400, cy = 410;
@@ -299,7 +465,7 @@ function build(art, o) {
     }
     function perf() {
         head('PERFORMANCE');
-        const ids = ['power', 'torque', 'boost'], ys = [268, 374, 480].map((y) => y + (track && !camera ? 6 : 0));
+        const ids = ['power', 'torque', 'boost'], ys = [268, 374, 480].map((y) => y + (flat && !camera ? 6 : 0));
         out.left = { x: 200, y: ys[0] + 12, w: 390, h: 222, ids, heat: true, fs: shaders.rows({ w: 390, h: 222, rows: [0, 106, 212], bh: 10, heat: 2 }) };
         ids.forEach((id, i) => {
             const y = ys[i], pk = { power: 'peakPower', torque: 'peakTorque', boost: 'peakBoost' }[id];
@@ -330,14 +496,14 @@ function build(art, o) {
     }
     function trip() {
         head('TRIP');
-        icons.draw(art, 'pin', 214, 232, 34, PAL.ACCENT);
-        icons.draw(art, 'flag', 580, 232, 34, PAL.ACCENT);
-        for (let x = 244; x < 554; x += 22) art.line(x, 246, x + 12, 246, 2, PAL.LINE, 0.9);
-        [['tripKm', 'DISTANCE'], ['tripMin', 'TIME'], ['tripAvg', 'AVERAGE'], ['range', 'RANGE']].forEach((r, i) => line(r[0], r[1], 310 + i * 66, i));
+        icons.draw(art, 'pin', 214, 232 + down, 34, PAL.ACCENT);
+        icons.draw(art, 'flag', 580, 232 + down, 34, PAL.ACCENT);
+        for (let x = 244; x < 554; x += 22) art.line(x, 246 + down, x + 12, 246 + down, 2, PAL.LINE, 0.9);
+        [['tripKm', 'DISTANCE'], ['tripMin', 'TIME'], ['tripAvg', 'AVERAGE'], ['range', 'RANGE']].forEach((r, i) => line(r[0], r[1], 310 + down / 2 + i * 66, i));
     }
     function list() {
         head('MY LIST');
-        slots.slice(6).filter((id) => LIST[id]).forEach((id, i) => line(id, LIST[id].tag, (track ? 258 : 250) + i * 66, i));
+        slots.slice(6).filter((id) => LIST[id]).forEach((id, i) => line(id, LIST[id].tag, (down ? 264 : flat ? 258 : 250) + i * 66, i));
     }
 
     /* ---------- fuel and range under the left line: the range, and below it the fuel as a row of cells from E to F ---------- */
@@ -370,7 +536,7 @@ function build(art, o) {
 
     /* ---------- the corners: the outside temperature and the time, where the Artura has its H and P selectors ---------- */
     const CL = [[196, 548], [210, 564], [210, 636], [196, 652]];
-    [CL, mirror(CL)].forEach((p) => art.path(p, FRAME, PAL.LINE));
+    if (!newer) [CL, mirror(CL)].forEach((p) => art.path(p, FRAME, PAL.LINE));
     label('OUTSIDE', 44, 589, { align: 'left' });
     cell('out', 40, 592, 150, 36, 1000, keyOf('ambient'), (a) => value('ambient', 44, 622, a, 'lg', 'left'));
     label('TIME', 1876, 589, { align: 'right' });

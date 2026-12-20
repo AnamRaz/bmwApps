@@ -33,6 +33,10 @@ const ALL = {
     lemans: S({ name: 'Le Mans', accent: [110, 190, 236], tail: [20, 64, 104], head: [160, 214, 246], gear: [255, 126, 24], alt: [255, 126, 24], lights: [[110, 190, 236], [255, 126, 24], RED] }),
     riviera: S({ name: 'Riviera', accent: [86, 162, 236], tail: [22, 40, 118], head: [130, 192, 250], alt: [30, 60, 190], hot: [232, 40, 44], lights: [[86, 162, 236], [40, 84, 230], [232, 40, 44]], stripe: ['ACCENT', 'ALT', 'HOT'] }),
     papaya: S({ name: 'Papaya', accent: [255, 128, 0], tail: [124, 48, 0], head: [255, 150, 30], gear: [255, 128, 0], lights: [[255, 128, 0], [255, 128, 0], WHITE] }),
+    mclaren: S({      // the 720S and the Senna: orange glow and gear, green gauges, green, red and blue shift blocks
+        name: 'McLaren orange', accent: [255, 124, 0], tail: [120, 34, 0], head: [255, 146, 24], gear: [255, 140, 16], bar: [78, 206, 70], lights: [[52, 220, 96], RED, [56, 120, 255]],
+    }),
+    silver: S({ name: 'Silver & orange', accent: [255, 138, 30], tail: [120, 130, 144], head: [240, 250, 255], gear: [255, 150, 30], bar: [214, 224, 236], lights: [[52, 220, 96], RED, [56, 120, 255]] }),       // the 750S
     red: S({ name: 'Red', accent: [255, 60, 50], tail: [90, 6, 8], head: [255, 84, 66], gear: [255, 60, 50], lights: [[52, 220, 96], [255, 196, 0], RED] }),
     nightred: S({      // all red: what the eyes keep their night sight with
         name: 'Night red', accent: [255, 44, 32], tail: [72, 0, 0], head: [255, 64, 50], gear: [255, 54, 40], speed: [255, 84, 70],
@@ -60,17 +64,17 @@ const ALL = {
 };
 /** In the order the Colours page shows them: blues and whites, oranges and golds, the M sets and other stripes, reds, greens, the rest. */
 const SCHEMES = {};
-['teal', 'ice', 'arctic', 'vfd', 'amber', 'papaya', 'classic', 'gold', 'nardo', 'm', 'mblue', 'mred', 'riviera', 'lemans', 'red', 'nightred', 'green', 'lime', 'nightgreen', 'violet', 'synth', 'royal', 'mono']
+['teal', 'ice', 'silver', 'arctic', 'vfd', 'amber', 'mclaren', 'papaya', 'classic', 'gold', 'nardo', 'm', 'mblue', 'mred', 'riviera', 'lemans', 'red', 'nightred', 'green', 'lime', 'nightgreen', 'violet', 'synth', 'royal', 'mono']
     .forEach((k) => { SCHEMES[k] = ALL[k]; });
 /** Each look's own colours ("Match the look"). */
-const OWN = { electric: 'teal', comfort: 'ice', sport: 'amber', track: 'm' };
+const OWN = { electric: 'teal', comfort: 'ice', sport: 'amber', track: 'm', s720: 'mclaren', senna: 'mclaren', s750: 'silver' };
 
 /** Colours for the dark, in place of each drive mode's own: 'day' keeps those. */
 const NIGHT = 'colourNight';
 
 const MODES = ['eco', 'comfort', 'sport', 'plus', 'individual'];
 const MODE_NAMES = { eco: 'Eco Pro', comfort: 'Comfort', sport: 'Sport', plus: 'Sport Plus', individual: 'Sport Individual' };
-const LOOKS = { electric: 'Electric', comfort: 'Comfort', sport: 'Sport', track: 'Track', off: "BMW's own" };
+const LOOKS = { electric: 'Electric', comfort: 'Comfort', sport: 'Sport', track: 'Track', s720: '720S', senna: 'Senna', s750: '750S', off: "BMW's own" };
 const PANELS = { tyres: 'Tyres', perf: 'Performance', gforce: 'G-force', trip: 'Trip', list: 'My list', off: 'Empty' };
 const SLOTS = ['bar1', 'bar2', 'bar3', 'bar4', 'read1', 'read2', 'list1', 'list2', 'list3', 'list4', 'list5'];
 
@@ -116,6 +120,10 @@ const SETUPS = [
         look: 'sport', colour: ['teal', 'ice', 'own', 'm', 'mred'], panel: 'list', centre: 'look', shift: 'blocks',
         slots: ['oil', 'coolant', 'trans', 'intake', 'power', 'torque', 'boost', 'timing', 'rail', 'throttle', 'volts'],
     }),
+    setup('super', 'Super Series', '720S, Senna and 750S looks, one for each kind of drive', {
+        look: ['s750', 's750', 's720', 'senna', 's750'], colour: 'own', panel: ['trip', 'trip', 'gforce', 'list', 'perf'], centre: 'look', shift: 'blocks',
+        slots: ['oil', 'coolant', 'trans', 'fuel', 'boost', 'range', 'boost', 'power', 'torque', 'sprint', 'peakBrake'],
+    }),
     setup('retro', 'BMW orange', 'Classic orange lighting on every look', {
         look: ['comfort', 'comfort', 'sport', 'sport', 'sport'], colour: 'classic', panel: ['trip', 'trip', 'perf', 'perf', 'gforce'], centre: 'look', shift: 'blocks',
         slots: ['coolant', 'oil', 'boost', 'fuel', 'range', 'trans', 'power', 'torque', 'boost', 'intake', 'range'],
@@ -136,6 +144,8 @@ const TINT = {
     arctic: { text: [255, 222, 160], bar: [140, 220, 255], speed: [224, 246, 255], line: [36, 92, 124] },     // low sun on ice
     vfd: { text: [150, 236, 255], bar: [110, 250, 200], speed: [110, 232, 255], line: [30, 90, 110] },         // blue numbers, green phosphor bars
     amber: { text: [255, 230, 200], bar: [255, 150, 60], speed: [255, 244, 228], line: [150, 132, 104] },     // cream, orange, warm grey
+    mclaren: { text: [255, 228, 200], bar: [255, 140, 40], speed: [255, 240, 224], line: [140, 62, 8] },       // cream, orange, bronze lines
+    silver: { text: [255, 212, 164], bar: [214, 224, 236], speed: [240, 250, 255], line: [84, 94, 110] },      // orange-tinted numbers, silver bars
     papaya: { text: [255, 236, 214], bar: [255, 140, 40], speed: [255, 236, 214], line: [30, 70, 160] },      // McLaren blue lines
     classic: { text: [255, 150, 70], bar: [255, 204, 150], line: [120, 30, 20] },                              // its red needle's colour on the lines
     gold: { text: [252, 232, 180], bar: [236, 192, 84], speed: [255, 240, 200], line: [120, 30, 26] },        // champagne, gold, and its red

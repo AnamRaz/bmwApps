@@ -38,7 +38,7 @@ num('yellowBefore', 'Yellow zone', 'rpm', [0, 250, 500, 750, 1000, 1250, 1500, 2
 num('cutPast', 'Fuel cutoff, striped red from', 'rpm', [-1, 0, 100, 200, 300, 400, 500, 600, 700, 800, 1000], 200);      // past the redline, so it moves along with that setting; -1: not shown
 num('shiftBefore', 'Shift point', 'rpm', [0, 100, 200, 300, 400, 500, 750, 1000], 300);
 num('shiftFrom', 'Shift lights start', 'rpm', [0, 500, 750, 1000, 1250, 1500, 2000, 2500, 3000, 3500, 4000], 0);      // before the shift point; 0: at 62 % of it
-choice('shiftStyle', 'Shift lights', [['blocks', 'Left to right (Artura)'], ['gt', 'Outside in (GT)'], ['off', 'Off']], DEF.shiftStyle);
+choice('shiftStyle', 'Shift lights', [['blocks', 'Left to right'], ['gt', 'Outside in (GT)'], ['off', 'Off']], DEF.shiftStyle);
 bool('shiftRow', 'Shift lights over the round dials too', DEF.shiftRow);
 bool('powerArc', 'Power arc under the dial', DEF.powerArc);
 num('engineKw', 'Most power', 'kW', range(80, 560, 10), 280);

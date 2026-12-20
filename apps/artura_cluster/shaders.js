@@ -210,11 +210,174 @@ void main() {
 }
 
 /**
+ * The 720S look's dial: 0 straight down, then 270 degrees clockwise, so the lower right quarter is free for the speed. A lit
+ * band under a white line, black wedges at the thousands, a glow with fine rays up to a white blade. d: { w, h, cx, cy, r,
+ * n: thousands on the scale, inner: where glow and blade start, 0..1 of r }. The notch at the bottom stays clear.
+ */
+function flare(d) {
+    return HEAD + `
+uniform vec3 u_tail;
+uniform vec3 u_head;
+uniform float u_flash;
+${PATH}${ZONES}const float R = ${f(d.r)}, IN = ${f(d.r * d.inner)}, N = ${f(d.n)};
+void main() {
+    vec2 p = v_uv * vec2(${f(d.w)}, ${f(d.h)}) - vec2(${f(d.cx)}, ${f(d.cy)});
+    float r = length(p);
+    gl_FragColor = vec4(0.0);
+    if (r < IN || r > R + 8.0) return;
+    float notch = p.y > R * 0.7 ? smoothstep(0.0, 1.2, abs(p.x) - 19.6 - p.y * 0.2222) : 1.0;      // its sides: scene.js
+    if (notch <= 0.0) return;
+    float a = mod(degrees(atan(p.x, -p.y)) + 180.0, 360.0) / 270.0;
+    if (a > 1.02) return;
+    float v = revs(), px = r * 4.712389, q = r / R, on = step(a, 1.0);
+    float lit = clamp((v - a) * px + 0.5, 0.0, 1.0), run = clamp(a / max(v, 0.001), 0.0, 1.0);
+    float past = from(u_cut, a, 0.0006);
+    vec3 tint = mix(zone(u_head, a, 0.002), u_hot, u_flash);
+    // the glow behind the numbers with its edge at 0.83, a black ring, then the lit band and the line at the rim
+    float g = smoothstep(IN, R * 0.79, r) * (1.0 - smoothstep(R * 0.825, R * 0.835, r));
+    float rays = 0.86 + 0.14 * sin(a * 900.0);
+    vec3 c = mix(mix(u_tail, u_hot, u_flash), tint, g);
+    float al = lit * g * rays * (0.3 + 0.7 * run) * smoothstep(0.0, 0.07, a);
+    float band = smoothstep(0.9, 0.906, q) * (1.0 - smoothstep(0.955, 0.961, q)) * on;
+    float lamp = mix(mix(0.82, 1.0, lit), mix(0.25, 1.0, slant(a * R * 4.712389 - r)), past);
+    c = mix(c, tint, band); al = max(al, band * lamp);
+    float line = (1.0 - smoothstep(1.3, 2.4, abs(r - R + 2.0))) * on;
+    c = mix(c, mix(vec3(0.93), u_hot, from(u_red, a, 0.001)), line); al = max(al, line);
+    // the halves: lit teeth into the black ring; the thousands: black wedges with an edge, red from the redline on
+    float k = a * N, half_ = abs(fract(k) - 0.5) / N * px;
+    float tooth = (1.0 - smoothstep(0.0, 1.2, half_ - (q - 0.865) * R * 0.5)) * step(0.865, q) * step(q, 0.903) * on;
+    c = mix(c, tint, tooth); al = max(al, tooth * mix(0.82, 1.0, lit));
+    float mark = from(u_red, floor(k + 0.5) / N + 0.002, 0.001);
+    float t = abs(k - floor(k + 0.5)) / N * px, wide = mix(1.0, 4.5, smoothstep(0.82, 1.0, q));
+    float wedge = step(0.82, q) * step(r, R + 3.0) * step(0.5, k);
+    float edge = wedge * (1.0 - smoothstep(wide + 1.4, wide + 2.6, t)), core = wedge * (1.0 - smoothstep(wide - 0.4, wide + 0.6, t));
+    c = mix(c, mix(vec3(0.93), u_hot, mark), edge); c = mix(c, vec3(0.0), core); al = max(al, edge);
+    // the blade: thin inside, widest near the rim
+    float n = abs(a - v) * px, b = mix(0.6, 6.0, smoothstep(IN, R * 0.88, r)) * (1.0 - 0.75 * smoothstep(R * 0.9, R + 7.0, r));
+    float blade = 1.0 - smoothstep(b, b + 1.2, n);
+    c = mix(c, vec3(1.0), blade); al = max(al, blade);
+    gl_FragColor = vec4(c, al * notch);
+}`;
+}
+
+/**
+ * The Senna look's rail: rpm left to right on a shallow arch, a glow hanging under it up to a white blade. s: { w, h,
+ * x0, x1: the scale's ends, top: the rail at the middle, sag: how much lower its ends are, rail, glow: heights, n: thousands }.
+ */
+function arch(s) {
+    return HEAD + `
+uniform vec3 u_tail;
+uniform vec3 u_head;
+uniform float u_flash;
+${PATH}${ZONES}const float A = ${f(s.x0)}, L = ${f(s.x1 - s.x0)}, RAIL = ${f(s.rail)}, GLOW = ${f(s.glow)}, N = ${f(s.n)};
+void main() {
+    float x = v_uv.x * ${f(s.w)}, a = (x - A) / L, q = a * 2.0 - 1.0, y = v_uv.y * ${f(s.h)} - ${f(s.top)} - q * q * ${f(s.sag)};
+    gl_FragColor = vec4(0.0);
+    if (y < -6.0 || y > RAIL + GLOW) return;
+    float v = revs(), n = abs(a - v) * L, lit = clamp((v - a) * L + 0.5, 0.0, 1.0), run = clamp((x + 1.0) / max(A + v * L, 1.0), 0.0, 1.0);
+    float ends = smoothstep(0.0, A, x) * (1.0 - smoothstep(A + L, ${f(s.w)}, x)), past = from(u_cut, a, 0.001), red = from(u_red, a, 0.001);
+    vec3 tint = mix(zone(u_head, a, 0.002), u_hot, u_flash), c = mix(zone(vec3(0.93), a, 0.001), u_hot, u_flash);
+    float al = 0.0;
+    if (y > -1.0 && y < RAIL - 1.5) {
+        float top = smoothstep(-0.6, 0.6, y) * (1.0 - smoothstep(1.6, 2.8, y)), one = smoothstep(4.0, 5.0, y) * (1.0 - smoothstep(RAIL * 0.42, RAIL * 0.42 + 1.0, y));
+        float two = smoothstep(RAIL * 0.52, RAIL * 0.52 + 1.0, y) * (1.0 - smoothstep(RAIL - 3.0, RAIL - 1.5, y));
+        al = max(top * 0.95, max(one * mix(mix(0.2, 0.45, red), 0.35 + 0.6 * run, lit), two * mix(mix(0.26, 0.5, red), slant(x + y), past)));
+    } else if (y >= RAIL - 1.5) {
+        float g = 1.0 - max(0.0, y - RAIL) / GLOW;
+        c = mix(mix(u_tail, u_hot, u_flash), tint, g); al = lit * g * (0.25 + 0.75 * run) * smoothstep(RAIL - 1.5, RAIL, y);
+    }
+    al *= ends;
+    // black wedges with an edge at the thousands, hairs at the halves
+    float k = a * N, i = floor(k + 0.5), t = abs(k - i) / N * L, deep = RAIL + 7.0, wide = mix(5.0, 1.5, clamp(y / deep, 0.0, 1.0));
+    float is = step(0.5, i) * step(i, N + 0.5) * smoothstep(-3.6, -2.4, y) * (1.0 - smoothstep(deep - 1.0, deep, y)), mark = from(u_red, i / N + 0.002, 0.001);
+    float edge = is * (1.0 - smoothstep(wide + 1.2, wide + 2.4, t)), core = is * (1.0 - smoothstep(wide - 0.4, wide + 0.6, t)) * step(-1.0, y) * step(y, deep - 2.0);
+    c = mix(mix(c, mix(vec3(0.93), u_hot, mark), edge), vec3(0.0), core); al = max(al, edge);
+    float hair = (1.0 - smoothstep(0.6, 1.5, abs(fract(k) - 0.5) / N * L)) * step(0.0, a) * step(a, 1.0) * step(RAIL * 0.5, y) * step(y, RAIL);
+    c = mix(c, vec3(0.93), hair * 0.6); al = max(al, hair * 0.6);
+    // the blade hangs from the rail and ends in a point
+    float b = 6.5 * (1.0 - clamp((y - RAIL * 0.5) / (RAIL * 0.5 + GLOW * 0.9), 0.0, 1.0)), blade = (1.0 - smoothstep(b, b + 1.2, n)) * step(y, RAIL + GLOW * 0.9);
+    c = mix(c, vec3(1.0), blade); al = max(al, blade);
+    gl_FragColor = vec4(c, al);
+}`;
+}
+
+/**
+ * The 750S look's strip: a block that grows from the left, with no needle. The numbers belong to the static picture below; under
+ * the block they are read from it and turn black. s: { x, y: where the layer is, w, h, x0, x1: the scale's ends in it }.
+ */
+function block(s) {
+    return HEAD + `
+uniform sampler2D u_art;
+uniform vec3 u_tail;
+uniform vec3 u_head;
+uniform float u_flash;
+${PATH}${ZONES}const float A = ${f(s.x0)}, L = ${f(s.x1 - s.x0)}, H = ${f(s.h)};
+void main() {
+    float x = v_uv.x * ${f(s.w)}, y = v_uv.y * H, a = (x - A) / L, at = A + revs() * L;
+    float lit = clamp(at - x + 0.5, 0.0, 1.0) * clamp(x - y * 0.5 + 0.5, 0.0, 1.0);
+    if (lit <= 0.0) {
+        // ahead of it: where yellow, red and the stripes start, as a line at the foot
+        float in_ = from(u_yel, a, 0.001) * step(a, 1.0), foot = step(H - 5.0, y);
+        gl_FragColor = vec4(zone(u_warn, a, 0.001), in_ * foot * mix(0.75, slant(x + y), from(u_cut, a, 0.001)));
+        return;
+    }
+    vec3 c = mix(zone(mix(u_tail, u_head, smoothstep(0.0, 0.5, x / max(at, 1.0))), a, 0.001), u_hot, u_flash) * mix(0.5, 1.0, smoothstep(0.0, 0.4, x / max(at, 1.0)));
+    float b = floor(texture2D(u_art, vec2((${f(s.x)} + x) / 1920.0, (${f(s.y)} + y) / 720.0)).r * 255.0 + 0.5);
+    vec3 ink = vec3(0.9) * (1.0 - smoothstep(0.2, 0.3, dot(c, vec3(0.3, 0.59, 0.11))));       // black, or light where the block itself is dark
+    gl_FragColor = vec4(mix(c, ink, mod(b, 16.0) / 15.0), lit);
+}`;
+}
+
+/**
+ * Up to four gauge bars of any shape in a layer of s.w x s.h. bars: [{ x, y, w, h, heat, across: fills to the right, not up;
+ * bulge: how far its middle bows out, in pixels; parts: dark gaps }]; the uniforms are those of bars() below.
+ */
+function shapes(s) {
+    const any = s.bars.some((b) => b.heat);
+    const one = (b, i) => {
+        const len = b.across ? b.w : b.h, along = b.across ? `p.x - ${f(b.x)}` : `${f(b.y + b.h)} - p.y`;
+        const off = b.across ? `p.y - ${f(b.y + b.h / 2)}` : b.bulge ? `p.x - ${f(b.x + b.w / 2)} - ${f(b.bulge)} * (1.0 - sq((p.y - ${f(b.y + b.h / 2)}) / ${f(b.h / 2)}))` : `p.x - ${f(b.x + b.w / 2)}`;
+        const wide = b.across ? b.h : b.w;
+        return `
+    k = ${along}; o = ${off};
+    if (k > 0.0 && k < ${f(len)} && abs(o) < ${f(wide / 2 + 0.5)}) {
+        v = u_val.${'xyzw'[i]}; len = ${f(len)}; al = k; edge = clamp(${f(wide / 2 + 0.5)} - abs(o), 0.0, 1.0)${b.parts ? ` * smoothstep(0.8, 1.6, (0.5 - abs(fract(k / ${f(len / b.parts)}) - 0.5)) * ${f(len / b.parts)} + step(k, 2.0) * 2.0 + step(${f(len - 2)}, k) * 2.0)` : ''};
+        c = ${b.heat ? `heat(u_c${i}, v); wave = streak((k${b.across ? ' - ' : ' + '}abs(o) * 0.8) / 34.0 - u_t) * u_full` : 'u_c' + i};
+    }`;
+    };
+    const glow = s.bars.filter((b) => b.heat).map((b) => `
+        d = min(d, length(max(abs(p - vec2(${f(b.x + b.w / 2 + (b.bulge || 0) / 2)}, ${f(b.y + b.h / 2)})) - vec2(${f(b.w / 2 + Math.abs(b.bulge || 0) / 2)}, ${f(b.h / 2)}), 0.0)));`).join('');
+    return HEAD + `
+uniform vec4 u_val;
+${s.bars.map((b, i) => 'uniform vec3 u_c' + i + ';').join('\n')}
+${any ? FULL + HEAT : ''}float sq(float x) { return x * x; }
+void main() {
+    vec2 p = v_uv * vec2(${f(s.w)}, ${f(s.h)});
+    float v = -1.0, wave = 0.0, k, o, len = 1.0, al = 0.0, edge = 0.0;
+    vec3 c = vec3(0.0);${s.bars.map(one).join('')}
+    if (v < 0.0) {${any ? `
+        if (u_full <= 0.75) { gl_FragColor = vec4(0.0); return; }
+        float d = ${f(s.pad)};${glow}
+        float g = 1.0 - d / ${f(s.pad)};
+        gl_FragColor = vec4(u_hot, g * g * smoothstep(0.75, 1.0, u_full) * 0.75);
+        return;` : `
+        gl_FragColor = vec4(0.0); return;`}
+    }
+    float t = v * len, on = clamp(t - al + 0.5, 0.0, 1.0);
+    float cap = (1.0 - smoothstep(1.5, 3.0, abs(al - t + 2.0))) * step(0.004, v);
+    vec3 col = mix(c * (0.62 + 0.38 * al / max(t, 1.0)), vec3(1.0), max(cap * 0.9, wave * 0.9));
+    gl_FragColor = vec4(mix(vec3(0.55), col, on), edge * mix(0.2, 1.0, on));
+}`;
+}
+
+/**
  * The shift lights: n lamps over s.w pixels. u_val.x = 0..1 of the way from the first lamp to the shift point.
  * style 'blocks': left to right, as the Artura's; 'gt': from both ends to the middle. Past the shift point
- * u_flash turns every lamp to the last colour, on and off.
+ * u_flash turns every lamp to the last colour, on and off. Three lamps are whole blocks, the first lit at the start.
+ * s.sag: they follow the Senna look's arch, this much lower where its scale ends (s.reach pixels from the middle).
  */
 function lamps(s) {
+    const drop = s.sag ? s.sag * Math.pow(s.w / 2 / s.reach, 2) : 0;
     return HEAD + `
 uniform vec3 u_val;
 uniform vec3 u_a;
@@ -224,11 +387,12 @@ uniform float u_flash;
 const float N = ${f(s.n)};
 void main() {
     float k = v_uv.x * N, i = floor(k);
-    vec2 q = abs(vec2(fract(k) - 0.5, v_uv.y - 0.5)) * vec2(${f(s.w / s.n)}, ${f(s.h)});
-    vec2 e = q - vec2(${f(s.w / s.n / 2 - s.gap / 2 - 3)}, ${f(s.h / 2 - 4)});
+    float tall = ${f(s.h - drop)}, y = v_uv.y * ${f(s.h)}${s.sag ? ` - (v_uv.x - 0.5) * (v_uv.x - 0.5) * ${f(Math.pow(s.w / s.reach, 2) * s.sag)}` : ''};
+    vec2 q = abs(vec2((fract(k) - 0.5) * ${f(s.w / s.n)}, y - tall * 0.5));
+    vec2 e = q - vec2(${f(s.w / s.n / 2 - s.gap / 2 - 3)}, ${f((s.h - drop) / 2 - Math.min(4, (s.h - drop) / 2 - 1))});
     float d = length(max(e, 0.0)) + min(max(e.x, e.y), 0.0) - 2.0;
     float shape = 1.0 - smoothstep(-0.5, 1.0, d);
-    float at = ${s.style === 'gt' ? '1.0 - abs(i + 0.5 - N * 0.5) / (N * 0.5)' : '(i + 0.5) / N'};
+    float at = ${s.style === 'gt' ? '1.0 - abs(i + 0.5 - N * 0.5) / (N * 0.5)' : s.n === 3 ? 'i / N + 0.02' : '(i + 0.5) / N'};
     vec3 c = at < 0.3334 ? u_a : at < 0.6667 ? u_b : u_c;
     float on = step(at, u_val.x);
     c = mix(c, u_c, step(0.5, u_flash));
@@ -353,4 +517,4 @@ void main() {
 }`;
 }
 
-module.exports = { ART, backdrop, dial, strip, lamps, bars, rows, ball, turn, digits, meter };
+module.exports = { ART, backdrop, dial, strip, flare, arch, block, shapes, lamps, bars, rows, ball, turn, digits, meter };

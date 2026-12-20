@@ -1,12 +1,12 @@
 # Artura Cluster
 
 An instrument cluster for BMW iDrive 7 cars, modelled on the McLaren Artura's display. Every drive mode has its own look,
-any gauge can show any of 37 values from the car, and one tap switches between whole setups.
+any gauge can show any of 46 values from the car, and one tap switches between whole setups.
 
 ![Sport Plus: a rev strip and shift lights across the top, the gear in the middle, tyres on the left](docs/images/sport-plus.png)
 
-> **Tested in one car so far.** 0.4.1 was driven and works. What 0.5 adds (colour sets, colours after dark, three
-> new middles) was only checked on a PC, on the car's own Node version (8.16.2), with simulated signals. Try it parked
+> **Tested in one car so far.** 0.4.1 was driven and works. What 0.5 and 0.6 add (colour sets, colours after dark, three
+> new middles, the 720S, Senna and 750S looks, nine new values) was only checked on a PC, on the car's own Node version (8.16.2), with simulated signals. Try it parked
 > first, and see [what is not confirmed](#what-is-not-confirmed).
 
 **[Install](docs/install.md)** · **[Guide to every function](docs/guide.md)** · [Try it on a PC](#try-it-on-a-pc)
@@ -37,8 +37,16 @@ Then set it up for your car (time zone, units, redline): see the [full install g
 | **Sport** | **Sport Individual** |
 | ![Sport: a comet rev counter and a big orange gear](docs/images/sport.png) | ![Sport Individual: the race dash in M red with a G-force panel](docs/images/individual.png) |
 
-These are the defaults. Each mode can have any look, any of 23 colour sets (three in BMW M colours) and any left panel,
+These are the defaults. Each mode can have any look, any of 25 colour sets (three in BMW M colours) and any left panel,
 or keep BMW's own cluster. One set can take over after dark, and a switch gives the gauges the set's colours too.
+
+### After the 720S, the Senna and the 750S
+
+| 720S | Senna |
+| --- | --- |
+| ![720S: an orange glowing dial with the gear in the middle and the speed lower right](docs/images/look-720s.png) | ![Senna: an arched rev rail with three shift blocks, a very large gear and the car with its tyres](docs/images/look-senna.png) |
+| **750S** | |
+| ![750S: a straight white rev block with black numbers under it, the gear on a tray](docs/images/look-750s.png) | Pick them per drive mode, or tap the **Super Series** setup for all three. [What each one changes](docs/guide.md#looks) |
 
 ## One-tap setups
 
@@ -48,7 +56,7 @@ or keep BMW's own cluster. One set can take over after dark, and a switch gives 
 | **Drag** | **Engine watch** |
 | ![Drag: big speed, power, torque and boost with peaks](docs/images/setup-drag.png) | ![Engine watch: timing, rail pressure, throttle and volts](docs/images/setup-watch.png) |
 
-Plus Artura, Road trip and BMW orange. Change anything afterwards and keep it as one of three setups of your own.
+Plus Artura, Road trip, Super Series and BMW orange. Change anything afterwards and keep it as one of three setups of your own.
 
 ![The Setups page on the centre screen](docs/images/page-setups.png)
 
@@ -133,6 +141,13 @@ Drawn from scratch after photographs and descriptions of the Artura's display:
 [Auto Express](https://www.autoexpress.co.uk/mclaren/artura/358208/mclaren-artura-review),
 [Jalopnik](https://jalopnik.com/hello-to-the-mclaren-arturas-alien-hand-pods-1846291547) and the
 [owner's manual](https://www.manualslib.com/manual/2798097/Mclaren-Artura.html).
+
+The other three looks follow photographs of those cars' displays in the same way, without McLaren's logos: the 720S in Sport
+([Supervettura](https://www.supervettura.com/blobs/Cars/145/2f5de5f6-b7da-440e-acfd-84df93ce4028.jpg)), the Senna in Track and Race
+([Auto Express](https://www.autoexpress.co.uk/103841/new-mclaren-senna-2018-review-pictures)) and the 750S in Track
+([Stratstone](https://www.stratstone.com/-/media/stratstone/mclaren/car-models/750s/mclaren-750s-dials-720x405px.ashx) shows its Sport view), with
+McLaren's [Super Series handbook](https://mclaren-web.s3.eu-west-2.amazonaws.com/files/US-English.pdf) for what the parts mean. The real 720S and
+Senna share most of their graphics; each look here takes a different view of theirs.
 
 Built on [cauliflowermossgrape's App Kit](https://github.com/cauliflowermossgrape/idrive7-apps) and
 [robertnisipeanu's Cluster Render](https://github.com/robertnisipeanu/idrive-apps), with ideas from

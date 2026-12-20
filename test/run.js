@@ -268,6 +268,42 @@ const tests = {
         assert.strictEqual(hole({ hideGear: false, keepStrip: false }), '1380,660,1460,720');
         clean(s);
     },
+    'a sprint is timed from standstill to 60 mph or 100 km/h, and only a whole one': async () => {
+        const s = dash({ sweep: false, units: 'us' }), f = s.dash.feed, run = (list) => list.forEach((x) => f._sprint(x[1], x[0])), now = () => [f.num('sprint'), f.num('sprintBest')].map((v) => (v === null ? null : Math.round(v * 100) / 100));
+        // steady: 0 to 120 km/h in 6 s, a value every 100 ms; 60 mph is 96.56 km/h
+        const pull = (t0, k) => { const o = [[t0 - 100, 0], [t0, 0]]; for (let i = 1; i <= 60; i++) o.push([t0 + i * 100 * k, i * 2]); return o; };
+        assert.deepStrictEqual(now(), [null, null]); run(pull(10000, 1)); assert.deepStrictEqual(now(), [4.83, 4.83]);
+        run(pull(60000, 1.5)); assert.deepStrictEqual(now(), [7.24, 4.83], 'the best stays');
+        run([[90000, 50], [90100, 90], [90200, 110]]); assert.deepStrictEqual(now(), [7.24, 4.83], 'a rolling start does not count');
+        run([[100000, 0], [100100, 5], [103000, 80], [103100, 120]]); assert.deepStrictEqual(now(), [7.24, 4.83], 'nor one with a gap');
+        // the revs' own samples repeat the last speed: no new speed for a second, or a jump off the line, is no run
+        const rep = (a, b, v) => { const o = []; for (let t = a; t < b; t += 40) o.push([t, v]); return o; };
+        run([[110000, 0]].concat(rep(110040, 111100, 0), [[111100, 40], [111200, 60], [112000, 100]])); run([[120000, 0], [120100, 4], [120200, 8]].concat(rep(120240, 122000, 8), [[122000, 70], [122500, 100]]));
+        assert.deepStrictEqual(now(), [7.24, 4.83], 'the speed went missing'); run([].concat.apply([], pull(130000, 1).map((x) => [x, [x[0] + 40, x[1]], [x[0] + 80, x[1]]]))); assert.deepStrictEqual(now(), [4.83, 4.83], 'repeats change nothing');
+        run(pull(140000, 1).slice(0, 30)); f.resetTrip(); run([[143100, 120]]); assert.deepStrictEqual(now(), [null, null], 'demo to live: not one run');
+        run(pull(150000, 1)); s.dash.apply({ units: 'metric' }); f._sprint(0, 190000); assert.deepStrictEqual(now(), [null, null], 'another distance'); run(pull(200000, 1)); assert.strictEqual(now()[0], 5, 'to 100 km/h');
+        f.resetPeaks(); assert.deepStrictEqual(now(), [null, null]); clean(s);
+    },
+    'the new values read what the car sends': async () => {
+        const s = dash({ units: 'us', tankLitres: 59 }), f = s.dash.feed, u = s.dash.units(), say = (id) => { const r = gauges.read(id, f, (k) => s.dash.get(k), u); return r.text + r.unit; };
+        assert.strictEqual(say('engineLoad'), '--%'); assert.strictEqual(say('fuelVol'), '--gal');
+        f.put('powerPct', 40); f.put('fuelL', 37.85); f.g = { lat: 0, long: -0.5 }; f.peak = { accel: 0.41, brake: 0.93, rpm: 6512 };
+        assert.deepStrictEqual(['engineLoad', 'fuelVol', 'gBrake', 'gAccel', 'peakAccel', 'peakBrake', 'peakRpm'].map(say), ['40%', '10gal', '0.50g', '0.00g', '0.41g', '0.93g', '6512rpm']);
+        clean(s);
+    },
+    'the 720S, Senna and 750S looks: their own parts, whatever is picked': async () => {
+        const s = dash({ sweep: false, shiftStyle: 'blocks' }); drive(s, 3); rpm(s, 3000);
+        const ids = () => s.dash.shown.sc.cells.map((c) => c.id), look = (o) => { s.dash.apply(o); return s.dash.shown.sc; };
+        s.dash.apply({ colourIndividual: 'own' });
+        look({ lookIndividual: 's720' }); assert.strictEqual(s.dash.shown.colour, 'mclaren'); assert(ids().indexOf('carFL') >= 0); assert(!s.dash.live.lamps, 'the round 720S dial has none of its own');
+        assert(/N = 3\.0/.test(look({ lookIndividual: 'senna' }).lamps.fs), 'three whole blocks'); assert(ids().indexOf('box0') >= 0);
+        assert(/N = 15\.0/.test(look({ shiftStyle: 'gt' }).lamps.fs), 'outside in: the small ones');
+        assert(look({ lookIndividual: 's750', shiftStyle: 'blocks' }).strip.art); assert.strictEqual(s.dash.shown.colour, 'silver');
+        const d = s.cr.things[s.dash.live.dial.ref]; assert.strictEqual(d.o.z, 21, 'over the numbers it turns black');
+        // every slot empty, then the rev counter still runs in each
+        ['s720', 'senna', 's750'].forEach((l) => { const o = { lookIndividual: l }; styles.SLOTS.forEach((k) => { o[k] = 'off'; }); assert(!look(o).bars, l); });
+        clean(s);
+    },
     'the shift lights start where set, before the shift point': async () => {
         const at = async (o, r) => { const s = dash(Object.assign({ redline: 7000, shiftBefore: 300, sweep: false, shiftStyle: 'blocks', shiftRow: true }, o)); drive(s, 2); oil(s, 95); rpm(s, r); await sleep(120); const v = s.dash.live.lamps.slide; clean(s); return v ? v.to[0] : 0; };
         assert.strictEqual(await at({ shiftFrom: 1000 }, 5600), 0, 'off below 5700');

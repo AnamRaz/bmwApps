@@ -3,7 +3,7 @@
 The settings page opens from the apps menu on the centre screen. Changes show on the cluster at once and are kept.
 
 - [Reading the cluster](#reading-the-cluster)
-- [Setups](#setups) · [Drive modes](#drive-modes) · [Gauges](#gauges) · [Colours](#colours) · [Engine](#engine) · [Warnings](#warnings) · [Settings](#settings)
+- [Setups](#setups) · [Drive modes](#drive-modes) · [Looks](#looks) · [Gauges](#gauges) · [Colours](#colours) · [Engine](#engine) · [Warnings](#warnings) · [Settings](#settings)
 - [Adding a value](#adding-a-value)
 
 ## Reading the cluster
@@ -85,7 +85,7 @@ boost**. Choosing "Learns your engine" again starts over, for example after a tu
 ### Shift lights
 
 They fill up towards the shift point, then everything flashes until the revs fall. **Left to right** is the Artura's way;
-**Outside in (GT)** fills from both ends to the middle. **Engine, Shift lights start** sets where the first one comes on. While
+**Outside in (GT)** fills from both ends to the middle. The Senna and 750S looks have three whole blocks when they fill left to right, as those cars do. **Engine, Shift lights start** sets where the first one comes on. While
 the oil is cold and the redline is lowered, the shift point and the first light move down with it. The Track look always has them; the round dials can have them as a row on top.
 
 ### Fuel and range
@@ -121,6 +121,7 @@ One tap sets every look, colour, panel and gauge. Units and the engine's data st
 | **Drag** | Big speed, power, torque and boost with their peaks. |
 | **Road trip** | A calm ring, trip, range and fuel; no shift lights. |
 | **Engine watch** | Boost, timing, rail pressure, throttle, volts and four temperatures. |
+| **Super Series** | 750S in Eco Pro, Comfort and Sport Individual, 720S in Sport, Senna in Sport Plus. |
 | **BMW orange** | Classic orange lighting everywhere. |
 
 | Road trip | BMW orange |
@@ -133,12 +134,37 @@ One tap sets every look, colour, panel and gauge. Units and the engine's data st
 
 ![The Drive modes page](images/page-modes.png)
 
-For each of the five modes: the **look** (Electric, Comfort, Sport, Track or BMW's own), the **colours** and the **left panel**. Tap a dial to
+For each of the five modes: the **[look](#looks)** (Electric, Comfort, Sport, Track, 720S, Senna, 750S or BMW's own), the **colours** and the **left panel**. Tap a dial to
 see it on the cluster for 15 seconds. **Change with the drive mode** can also fix one look for all modes. **Reset trip and peaks** starts the trip and
 the peak values again; for the peaks alone, see [Peaks](#peaks).
 
 Left panels: **Trip**, **Performance** (power, torque, boost with peaks), **Tyres** (pressure and temperature of each), **G-force** (a live dot
 and the peaks), **My list** (five values of your choice) or **Empty**.
+
+## Looks
+
+**Electric**, **Comfort**, **Sport** and **Track** follow the Artura. These three follow other McLarens:
+
+| Look | Revs | Middle | Right side |
+| --- | --- | --- | --- |
+| **720S** | A round orange dial that starts at the bottom and glows up to a white blade | The gear, with the speed lower right | Bars 1 and 2 bow around the car and its tyres, bars 3 and 4 lie below |
+| **Senna** | An arched rail across the top with a glow under it | A very large gear, the speed lower right | Bars 1 to 3 are the boxes on the car with their values beside it, bar 4 stands at the edge |
+| **750S** | A straight block that grows from the left and turns the numbers under it black | A very large gear on a tray, the speed below it | Four plain upright bars |
+
+![720S](images/look-720s.png)
+![Senna](images/look-senna.png)
+![750S](images/look-750s.png)
+
+Everything else works as in the other looks: any gauge in any place, any left panel, any colours, the redline and its zones, boost, cruise control,
+turn signals, the driver camera and BMW's bottom strip. What differs:
+
+- **The middle:** "As the look has it" is the view above. **Big speed** swaps the speed and the gear.
+- **Shift lights:** the Senna and 750S looks always have them, as three blocks when they fill left to right. The 720S's own Sport view has none;
+  "Shift lights over the round dials too" adds a row.
+- **The drive mode** is named at the bottom right, beside BMW's gear letter.
+- **The tyres** are always on the right in the 720S and Senna looks, so the left panel is free for something else.
+
+The **Super Series** setup uses all three. They have been checked on a PC only, not in a car yet.
 
 ## Gauges
 
@@ -150,10 +176,11 @@ Pick a place on the left, then what it shows. The live value is next to each nam
 | --- | --- |
 | Temperatures | Engine oil, Water, Transmission oil ¹, Intake air ¹, Outside |
 | Pressures | Boost ¹, Fuel rail pressure ¹, Air pressure ¹ |
-| Engine | Power ², Torque, Engine speed, Throttle ¹, Ignition timing ¹, 12 V supply ¹, 48 V battery ¹ |
+| Engine | Power ², Torque, Engine speed, Throttle ¹, Engine load, Ignition timing ¹, 12 V supply ¹, 48 V battery ¹ |
 | Tyres | Lowest pressure ², Hottest tyre ², Pressure front left, Temp front left, Pressure front right, Temp front right, Pressure rear left, Temp rear left, Pressure rear right, Temp rear right |
-| Trip | Range, Fuel level, Speed, Trip distance ², Driving time ², Average speed ² |
-| Peaks | Cornering g ², Peak cornering g ², Peak power ², Peak torque ², Peak boost ¹, Top speed ² |
+| Trip | Range, Fuel level, Fuel in the tank, Speed, Trip distance ², Driving time ², Average speed ² |
+| Peaks | Peak cornering g ², Peak power ², Peak torque ², Peak boost ¹, Top speed ², Highest revs ² |
+| Driving | Cornering g ², Accelerating g ², Braking g ², Peak accelerating g ², Peak braking g ², 0-60 mph or 0-100 km/h ², Best sprint ² |
 
 ¹ Read from a control unit, only while something shows it. Not every car answers. Boost and transmission temperature use the car's
 own signal where there is one.
@@ -161,6 +188,12 @@ own signal where there is one.
 ² Worked out by the app. Power is torque times engine speed, at the crank.
 
 The rest are signals the car sends by itself.
+
+### Sprint times
+
+**0-60 mph or 0-100 km/h** is the time of the last run, **Best sprint** the shortest since the peaks were reset. It is to 60 mph, or to 100 km/h with
+the units on metric. The clock starts as the car leaves a full stop; a run longer than 30 seconds or one with a gap in the car's signal does not count.
+It comes from the speed the car sends, so take it as a good estimate, not as a timing box. Only on a closed road.
 
 ### Peaks
 
@@ -185,8 +218,9 @@ The peaks also start again when the app restarts. They are not saved.
 
 ![The Colours page](images/page-colours.png)
 
-23 colour sets, chosen separately for each drive mode: tap a mode at the top, then a set. **Match the look** uses each look's own.
-**M Tricolour**, **M Competition** and **M Performance** are the BMW M ones; **BMW orange** is the orange of older BMW clusters, and
+25 colour sets, chosen separately for each drive mode: tap a mode at the top, then a set. **Match the look** uses each look's own.
+**M Tricolour**, **M Competition** and **M Performance** are the BMW M ones; **BMW orange** is the orange of older BMW clusters, **McLaren orange** is
+what the 720S and Senna looks use, with green gauges and green, red and blue shift lights, **Silver & orange** the 750S's, and
 **Night red** and **Night green** keep everything dim and in one colour, for night driving. **Purple & gold** has a purple ring, a gold gear and a purple, gold and bronze stripe. **Use in every mode** copies the choice
 to all five modes.
 

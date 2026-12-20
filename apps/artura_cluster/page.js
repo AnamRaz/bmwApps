@@ -204,7 +204,7 @@ class Page {
             box(cv, gx, y, cw, ch, on);
             cv.text(g.name, gx + 18, y + ch / 2 + 7, 18, '#ffffff', { font: on ? 'bold' : 'label', literal: true });
             const none = r.state === 'none', wait = none && (g.need || []).length && !g.need.some((n) => feed.silent(n)) && time() - this.askT < 15000;
-            cv.text(none ? (wait ? 'asking the car' : 'no data from the car') : r.text + (r.unit[0] === '°' || r.unit === '%' ? '' : ' ') + r.unit, gx + cw - 18, y + ch / 2 + 7, none ? 15 : 20, none ? C.label : r.state === 'hot' ? '#ff5a4a' : r.state === 'warn' ? '#ffd000' : r.state === 'cold' ? '#4fb4ff' : C.onHi,
+            cv.text(none && /^sprint/.test(id) ? 'no run yet' : none ? (wait ? 'asking the car' : 'no data from the car') : r.text + (r.unit[0] === '°' || r.unit === '%' ? '' : ' ') + r.unit, gx + cw - 18, y + ch / 2 + 7, none ? 15 : 20, none ? C.label : r.state === 'hot' ? '#ff5a4a' : r.state === 'warn' ? '#ffd000' : r.state === 'cold' ? '#4fb4ff' : C.onHi,
                 { align: 'right', font: none ? 'label' : 'bold', literal: true });
             cv.target(gx, y, cw, ch, () => this.set(this.slot, id), 'value:' + id, 12);
         });
@@ -229,7 +229,7 @@ class Page {
         let cx = X0;
         styles.MODES.forEach((m) => { cx += chip(cv, cx, 52, styles.MODE_NAMES[m], !night && m === mode, () => { this.mode = m; this.dash.show(m); this.kick(); }, 'cmode:' + m) + 10; });
         chip(cv, cx + 20, 52, 'After dark', night, () => { this.mode = 'night'; this.dash.show(this.dash.mode(), 15000, true); this.kick(); }, 'cmode:night');
-        const ids = [night ? 'day' : 'own'].concat(Object.keys(styles.SCHEMES)), n = 6, gap = 10, w = (XW - gap * (n - 1)) / n, h = Math.floor((bottom - 102 - 58 - 3 * gap) / 4);
+        const ids = [night ? 'day' : 'own'].concat(Object.keys(styles.SCHEMES)), n = 6, gap = 10, rows = Math.ceil(ids.length / n), w = (XW - gap * (n - 1)) / n, h = Math.floor((bottom - 102 - 58 - (rows - 1) * gap) / rows);
         ids.forEach((id, i) => {
             const x = X0 + (i % n) * (w + gap), y = 102 + Math.floor(i / n) * (h + gap), on = v === id;
             const sc = id === 'day' ? styles.scheme(look, this.dash.colourOf(mode, true), 100, this.get('tint')) : styles.scheme(look, id, 100, this.get(night ? 'tintNight' : 'tint'));
@@ -342,20 +342,38 @@ function wrap(cv, s, x, y, w, size, lead, c) {
 function mini(cv, x, y, r, look, sc, centre) {
     const head = hex(sc.head), tail = hex(sc.tail);
     if (look === 'off') { cv.strokeRoundRect(x - r, y - r * 0.6, 2 * r, r * 1.2, 6, 1.5, '#ffffff40'); cv.text('BMW', x, y + 5, 14, C.dim, { align: 'center', font: 'bold', literal: true }); return; }
-    const gear = centre === 'gear' || centre === 'shift' || ((!centre || centre === 'look') && (look === 'sport' || look === 'track'));
+    const gear = centre === 'gear' || centre === 'shift' || ((!centre || centre === 'look') && look !== 'electric' && look !== 'comfort');
     if (look === 'track') {
         const n = 9, bw = 2.3 * r / n;
         for (let i = 0; i < n; i++) cv.fillRect(x - 1.15 * r + i * bw, y - r * 0.85, bw - 2, 5, hex(sc.lights[Math.floor(i / 3)]));
         cv.gradientRect(x - 1.15 * r, y - r * 0.62, 1.7 * r, r * 0.3, [[0, head], [1, tail]]);
         cv.fillRect(x + 0.55 * r, y - r * 0.62, 2, r * 0.3, '#ffffff');
         cv.fillRect(x + 0.9 * r, y - r * 0.62, 0.25 * r, r * 0.3, A(hex(sc.hot), 0.5));
+    } else if (look === 's720') {
+        cv.arc(x, y, r * 0.93, r, 190, 450, '#ffffff30');
+        cv.arc(x, y, r * 0.62, r * 0.9, 190, 380, head, { ramp: ['#000000', tail] });
+        cv.arc(x, y, r * 0.9, r, 190, 380, head, { ramp: [tail, head] });
+        cv.arc(x, y, r * 0.93, r, 425, 450, hex(sc.hot));
+        cv.line(x + r * 0.2, y - r * 0.55, x + r * 0.36, y - r * 0.98, 2.4, '#ffffff');
+    } else if (look === 'senna') {
+        // an arch from a circle far below
+        const R = r * 3.2, cy = y + R - r * 0.95;
+        for (let i = 0; i < 3; i++) cv.arc(x, cy, R, R + 4, 340 + i * 13.6, 352.4 + i * 13.6, hex(sc.lights[i]));
+        cv.arc(x, cy, R - 10, R - 6, 339, 381, '#ffffffb0');
+        cv.arc(x, cy, R - 10 - r * 0.28, R - 11, 339, 366, head, { ramp: [tail, head] });
+        cv.arc(x, cy, R - 10, R - 6, 375, 381, hex(sc.hot));
+    } else if (look === 's750') {
+        for (let i = 0; i < 3; i++) cv.fillRect(x - 1.15 * r + i * 0.77 * r, y - r * 0.85, 0.77 * r - 2, 3, hex(sc.lights[i]));
+        cv.gradientRect(x - 1.15 * r, y - r * 0.7, 1.6 * r, r * 0.3, [[0, hex(sc.speed)], [1, '#3a3c40']]);
+        cv.fillRect(x + 0.9 * r, y - r * 0.5, 0.25 * r, 3, hex(sc.hot));
+        cv.fillRect(x - r * 0.5, y + r * 0.72, r, 2, hex(sc.accent));
     } else {
         const thick = look === 'electric' ? 0.2 : look === 'sport' ? 0.3 : 0.07;
         cv.arc(x, y, r * (1 - Math.min(0.1, thick)), r, 225, 495, '#ffffff30');
         cv.arc(x, y, r * (1 - thick), r, 225, 415, head, { ramp: [tail, head] });
         cv.arc(x, y, r * 0.93, r, 462, 495, hex(sc.hot));
     }
-    cv.text(gear ? '4' : '88', x, y + r * (look === 'track' ? 0.62 : 0.3), r * (gear ? 0.85 : 0.72), hex(gear ? sc.gear : sc.speed), { align: 'center', font: 'num', literal: true });
+    cv.text(gear ? '4' : '88', x, y + r * (look === 'track' || look === 'senna' || look === 's750' ? 0.62 : 0.3), r * (gear ? 0.85 : 0.72), hex(gear ? sc.gear : sc.speed), { align: 'center', font: 'num', literal: true });
 }
 
 module.exports = Page;

@@ -104,6 +104,7 @@ class Feed {
         this.state = undefined; this.stateKnown = null;
         this.trip = { km: 0, ms: 0, at: 0 };
         this.peak = {};                                // name -> the highest value, of the last while (setting peakHold) or since a reset
+        this.sprints = { last: null, best: null }; this.sprintAt = this.sprintFrom = this.sprintOff = null;       // 0 to 60 mph or 100 km/h (_sprint)
         this.peakRuns = []; this.peakFor = 0;          // [{ at, v }]: the highest of each slice of that while
         this.cruiseNow = null; this.cruiseNew = false; this.cruiseVotes = 0; this.cruiseMiles = null;      // cruise control, and its speed's unit (null: not known)
         this.bcDown = null; this.bcAt = 0;             // the BC button: held now (null: not read yet), last tap
@@ -363,8 +364,31 @@ class Feed {
     silent(name) { const j = this.jobs.find((x) => x.name === name); return !!j && j.miss >= 3; }
 
     /* ---------- samples: trip, peaks, smoothed g ---------- */
-    resetTrip() { this.trip = { km: 0, ms: 0, at: 0 }; this.resetPeaks(); }
-    resetPeaks() { this.peak = {}; this.peakRuns = []; }
+    resetTrip() { this.trip = { km: 0, ms: 0, at: 0 }; this.sprintAt = this.sprintFrom = this.sprintOff = null; this.resetPeaks(); }
+    resetPeaks() { this.peak = {}; this.peakRuns = []; this.sprints = { last: null, best: null }; }
+    /**
+     * A sprint: the time from leaving a standstill to 60 mph, or to 100 km/h in a car shown in km/h. Samples also come with every
+     * rpm message and repeat the last speed, so only a new speed counts; both ends are worked out between two of them. A run
+     * ends without a time when the speed stays away for a second, when it starts with a jump, after 30 s or at a stop.
+     */
+    _sprint(v, t) {
+        if (!isNum(v)) return;
+        const was = this.sprintAt, goal = this.get('units') === 'metric' ? 100 : 96.56, S = this.sprints;
+        if (goal !== this.sprintGoal) { this.sprintGoal = goal; S.last = S.best = null; this.sprintFrom = this.sprintOff = null; }      // another distance: its own times
+        if (v < 0.5 || !was || t < was.t) { this.sprintAt = { v, t }; this.sprintFrom = this.sprintOff = null; return; }
+        if (t - was.t > 1000) this.sprintFrom = null;
+        if (v === was.v) return;
+        this.sprintAt = { v, t };
+        if (was.v < 0.5) { if (t - was.t <= 1000 && v < 12) { this.sprintFrom = was.t; this.sprintOff = { v, t }; } return; }
+        if (this.sprintFrom === null) return;
+        const o = this.sprintOff;                          // the first two speeds say when it really left
+        if (o) { if (v > o.v) this.sprintFrom = o.t - Math.min(400, o.v * (t - o.t) / (v - o.v)); this.sprintOff = null; }
+        if (v >= goal) {
+            const s = (was.t + (t - was.t) * Math.max(0, Math.min(1, (goal - was.v) / (v - was.v || 1))) - this.sprintFrom) / 1000;
+            this.sprintFrom = null;
+            if (s > 1 && s < 30) { S.last = s; if (S.best === null || s < S.best) S.best = s; }
+        } else if (t - this.sprintFrom > 30000) this.sprintFrom = null;
+    }
     _sample(d, t) {
         const T = this.trip, dt = T.at ? Math.max(0, Math.min(1000, t - T.at)) : 0;
         T.at = t;
@@ -373,7 +397,7 @@ class Feed {
         if (isNum(d.gLat)) this.g.lat += (d.gLat - this.g.lat) * k;
         if (isNum(d.gLong)) this.g.long += (d.gLong - this.g.long) * k;
         if (!d.demo) { this._learn(t); if (dt) this._cruiseUnit(d.speed); }
-        this.peaks(d, t);
+        this.peaks(d, t); this._sprint(d.speed, t);
     }
     /**
      * The highest values. With a hold time they are those of the last so many seconds: kept per slice, a twentieth of that
@@ -392,7 +416,7 @@ class Feed {
         const now = hold ? runs[runs.length - 1].v : null;
         const top = (n, v) => { if (!isNum(v)) return; if (!(this.peak[n] >= v)) this.peak[n] = v; if (now && !(now[n] >= v)) now[n] = v; };
         top('torque', d.torque); top('power', this.num('power')); top('boost', this.num('boost'));
-        top('lat', Math.abs(this.g.lat)); top('accel', Math.max(0, this.g.long)); top('brake', Math.max(0, -this.g.long)); top('speed', d.speed);
+        top('lat', Math.abs(this.g.lat)); top('accel', Math.max(0, this.g.long)); top('brake', Math.max(0, -this.g.long)); top('speed', d.speed); top('rpm', d.rpm);
     }
 
     demo() { return !!this.car.data().demo; }
@@ -425,6 +449,15 @@ class Feed {
             case 'tyreHot': { const t = CORNERS.map((c) => this.tyre('t', c)).filter(isNum); return t.length ? Math.max.apply(null, t) : null; }
             case 'gLat': return Math.abs(this.g.lat);
             case 'gLong': return this.g.long;
+            case 'gAccel': return Math.max(0, this.g.long);
+            case 'gBrake': return Math.max(0, -this.g.long);
+            case 'engineLoad': { const l = this.num('load'); return l === null ? null : Math.max(0, Math.min(100, l * 100)); }
+            case 'fuelVol': return d.demo ? this.get('tankLitres') * 0.62 : this.kept('fuelL');
+            case 'peakAccel': return ok(this.peak.accel);
+            case 'peakBrake': return ok(this.peak.brake);
+            case 'peakRpm': return ok(this.peak.rpm);
+            case 'sprint': return this.sprints.last;
+            case 'sprintBest': return this.sprints.best;
             case 'peakPower': return ok(this.peak.power);
             case 'peakTorque': return ok(this.peak.torque);
             case 'peakBoost': return ok(this.peak.boost);
