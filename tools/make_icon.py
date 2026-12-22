@@ -1,4 +1,4 @@
-"""Draws apps/artura_cluster/icon.png: uv run --no-project --with pillow python tools/make_icon.py"""
+"""Draws apps/bmw_cluster/icon.png: uv run --no-project --with pillow python tools/make_icon.py"""
 import math, os
 from PIL import Image
 N, S = 140, 4
@@ -22,4 +22,4 @@ for i, c in enumerate(((79, 180, 255), (38, 84, 228), (232, 38, 45))):      # th
     for y in range(int(cy - W * 0.1), int(cy + W * 0.14)):
         x0 = cx - W * 0.15 + i * W * 0.105 - (y - cy) * 0.35
         for x in range(int(x0), int(x0 + W * 0.075)): px[x, y] = c + (255,)
-im.resize((N, N), Image.LANCZOS).save(os.path.join(os.path.dirname(__file__), '..', 'apps', 'artura_cluster', 'icon.png'))
+im.resize((N, N), Image.LANCZOS).save(os.path.join(os.path.dirname(__file__), '..', 'apps', 'bmw_cluster', 'icon.png'))

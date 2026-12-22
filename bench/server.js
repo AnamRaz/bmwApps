@@ -19,7 +19,7 @@ const http = require('http');
 const path = require('path');
 const { fork, execFileSync } = require('child_process');
 
-const ROOT = path.join(__dirname, '..'), APP = 'artura_cluster', APP_DIR = path.join(ROOT, 'apps', APP), DATA = path.join(__dirname, '.data');
+const ROOT = path.join(__dirname, '..'), APP = process.env.BENCH_APP || 'bmw_cluster', APP_DIR = path.join(ROOT, 'apps', APP), DATA = path.join(__dirname, '.data');
 const PORT = Number(process.env.BENCH_PORT) || 8090;
 const SOCK = process.platform === 'win32' ? '\\\\.\\pipe\\artura-bench-' + process.pid : path.join(os.tmpdir(), 'artura-bench-' + process.pid + '.sock');
 const MAX_LAYERS = 64, MAX_ASSETS = 16, PIXEL_BYTES = 16 * 1024 * 1024, MAX_MSG = 5529664;

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Bakes Saira (SIL OFL 1.1) into 8-bit coverage atlases: apps/artura_cluster/fontdata.js.
+"""Bakes Saira (SIL OFL 1.1) into 8-bit coverage atlases: apps/bmw_cluster/fontdata.js.
 
     uv run --no-project --with pillow python tools/bake_fonts.py
 
@@ -11,7 +11,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TTF = os.path.join(ROOT, 'tools', 'fonts-src', 'Saira[wdth,wght].ttf')
-OUT = os.path.join(ROOT, 'apps', 'artura_cluster', 'fontdata.js')
+OUT = os.path.join(ROOT, 'apps', 'bmw_cluster', 'fontdata.js')
 TEXT = ''.join(chr(c) for c in range(32, 127)) + '°·–×'
 DIGITS = '0123456789'
 # name: (capital height px, weight 100..900, width 50..125, characters)

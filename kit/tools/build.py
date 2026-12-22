@@ -25,6 +25,7 @@ KIT = os.path.join(ROOT, 'kit')
 APPS = os.path.join(ROOT, 'apps')
 DIST = os.path.join(ROOT, 'dist')
 SDK = os.path.join(ROOT, 'oap-sdk')
+STUB_SDK_ROOM = 1.8e6   # bytes kept for the real oap-sdk when building with the bench stub (see the disk check)
 NS = uuid.UUID('6b1d3a52-8f0e-4c4b-9a77-0d0c4d4e5f10')
 
 LANGS = ['ar_AE', 'cs_CZ', 'da_DK', 'de_DE', 'el_GR', 'en_GB', 'en_US', 'es_ES', 'fi_FI', 'fr_FR', 'he_IL',
@@ -685,6 +686,25 @@ def build(app_id, language='en'):
     if optional:
         meta['optional'] = optional
     json.dump(meta, open(os.path.join(stage, 'meta.json'), 'w', encoding='utf-8', newline='\n'), indent=1)
+
+    # --- disk allowance ---
+    # The car refuses an install whose package is too big for package.json maxDiskUsage ("update exceeds
+    # 'maxDiskUsage'", the old version is kept). Cluster Themes Pro 1.13.0 hit it at 18.9 MB of source/ against
+    # 20 MiB; 1.12 installed at 16.9 MB. The app's own files (settings, caches) count too, so keep room.
+    used = sum(os.path.getsize(os.path.join(r, f)) for r, _, fs in os.walk(src) for f in fs)
+    allow = pkg['oapAppSettings']['maxDiskUsage']
+    print('  disk: %.1f MB of %.1f MB allowed (maxDiskUsage)' % (used / 1e6, allow / 1e6))
+    if used > 0.85 * allow:
+        raise SystemExit('%s: the package is %.1f MB, over 85%% of maxDiskUsage (%.1f MB): the car may refuse to '
+                         'install it. Make it smaller.' % (app_id, used / 1e6, allow / 1e6))
+    # On the bench the SDK is a few-byte stub (bench/server.js), but the Store builds with BMW's real oap-sdk, which
+    # counts too: Cluster Themes Pro 1.14.0 measured 17.2 MB here and failed the car's build ("exit 1") on the check
+    # above, while 1.13.4 at 15.95 MB built. So with the stub, keep the same room for the real SDK.
+    stub = 'BENCH_STUB' in open(os.path.join(SDK, 'index.js'), encoding='utf-8', errors='replace').read(4096)
+    if stub and used > 0.85 * allow - STUB_SDK_ROOM:
+        raise SystemExit('%s: the package is %.1f MB with the bench SDK stub; with the real oap-sdk it would likely go '
+                         'over 85%% of maxDiskUsage (%.1f MB) and the Store build would fail. Make it smaller.'
+                         % (app_id, used / 1e6, allow / 1e6))
 
     # --- archives ---
     os.makedirs(DIST, exist_ok=True)

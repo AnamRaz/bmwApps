@@ -1,7 +1,7 @@
 'use strict';
 /**
- * Runs the built app (dist/artura_cluster) in the kit's stubbed head unit, for bench/server.js:
- *   node bench/run.js <dist/artura_cluster> <data dir>
+ * Runs the built app (dist/bmw_cluster) in the kit's stubbed head unit, for bench/server.js:
+ *   node bench/run.js <dist/bmw_cluster> <data dir>
  * Settings and taps go in as the car's HMI would send them, manual signals as raw SOME/IP values, so the app's own
  * scaling is tested too. The settings page comes back as a PNG with its tap targets.
  * Plain Node 8, so it can run on the car's version.

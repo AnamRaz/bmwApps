@@ -14,6 +14,8 @@
  * list the interfaces (see SIGNALS below for the exact entries).
  * Demo: setting "demo" = auto (until the car answers) / on (until the car itself drives over 5 km/h) / off.
  * data().stage = the selector position 'P' / 'R' / 'N' / 'D' (gearbox signal), else undefined.
+ * 'clusterGear' (with 'gear'): the gear the cluster shows, a manual's only real one; data().gearFrom 'cluster' and
+ * data().manual true while the gear comes from there (the gearbox itself sends none).
  * data().condition = BMW's vehicle state number ('condition' group; 10 = drive-ready), else undefined.
  */
 const Sim = require('./sim');
@@ -72,6 +74,37 @@ function selectionOf(x) {
     return undefined;                                               // initialising / invalid
 }
 
+/*
+ * A manual's gear, from what the cluster shows (no gearbox unit sends one). Encodings as found on G8x cars in
+ * cauliflowermossgrape/idrive7-apps issue #301 (MIT), Dec 2026:
+ *  - Powertrain dataDisplayGearboxSecure: dummy1 the gear (_1_P_GANG .. _9_P__GANG, or 1..9; 0 blank, 15 no value),
+ *    dummy4 the position (P 1, R 2, N 3, D 4).
+ *  - DisplayDataServer functionalLibraryData.currentGear: 3 neutral, 100 first gear .. 108 ninth (a G82 M4 6MT: 100 at
+ *    the lights with the clutch down, 3 rolling out of gear).
+ * Each -> { stage, gear } or undefined (not a value known yet).
+ */
+const SHOWN_POS = { 1: 'P', 2: 'R', 3: 'N', 4: 'D', P: 'P', R: 'R', N: 'N', D: 'D' };
+function shownGearOf(v) {
+    if (!v || typeof v !== 'object') return undefined;
+    const g = v.dummy1 !== undefined ? v.dummy1 : v.displayGear;
+    const pos = SHOWN_POS[v.dummy4 !== undefined ? v.dummy4 : v.displayPositionGearbox];
+    if (pos === 'R') return { stage: 'R', gear: -1 };
+    if (pos === 'P' || pos === 'N') return { stage: pos, gear: 0 };
+    const m = /^_(\d)_P_+GANG$/.exec(String(g));
+    const n = typeof g === 'number' ? (g >= 1 && g <= 9 ? g : undefined) : m ? Number(m[1]) : undefined;
+    return n !== undefined ? { stage: pos, gear: n } : undefined;
+}
+function dataGearOf(n) {
+    if (typeof n === 'string' && /^\d+$/.test(n)) n = Number(n);
+    if (n === 3) return { stage: 'N', gear: 0 };
+    if (typeof n === 'number' && n >= 100 && n <= 108) return { stage: undefined, gear: n - 99 };
+    return undefined;
+}
+// DisplayDataServer's neutral ends a gearbox R only once the R is this old (ms)
+const R_SETTLE_MS = 1500;
+const SHOWN_GEAR = ['de.bmw.powertrain.Powertrain', 'dataDisplayGearboxSecure'];
+const DATA_GEAR = ['de.bmw.infotainment.displaydataserver.DisplayDataServer', 'functionalLibraryData'];
+
 // app.json "signals" entries per group (copy into the app)
 const SIGNALS = {
     rpm: ['de.bmw.infotainment.vehicle.CDS', 'statusEngineSpeed2'],
@@ -81,23 +114,54 @@ const SIGNALS = {
     gear: ['de.bmw.infrastructure.VehicleInformation', 'statusGearboxDrive', 'DataPowerTrain2'],
     torque: ['de.bmw.infotainment.drivingexcitement.FES', 'statusActualValueTorque2'],
     condition: ['de.bmw.infrastructure.VehicleCondition', 'VehicleCondition'],
+    clusterGear: [SHOWN_GEAR, DATA_GEAR],   // both "_optional" in app.json
 };
 
 /**
  * Learns the gearbox from rpm/speed ratios (one cluster per gear) so a gear
  * can be shown even when the car doesn't publish statusGearboxDrive.
+ * Each cluster is named by the gear the gearbox reported most while it was seen (when the car sends one): ranking the
+ * clusters by ratio alone counted every ratio of a slipping torque converter or a shift as a gear of its own and
+ * showed gears like 18 (Nov 28 2026). Without the gearbox's word a cluster's rank is used, never past 10.
  */
 class GearGuess {
     constructor() { this.cl = []; }
-    feed(rpm, kmh) {
-        if (!(rpm > 1100 && kmh > 8)) return null;
+    feed(rpm, kmh, gear) {
+        if (!(rpm > 1100 && kmh > 8)) { this.steady = 0; return null; }
         const k = rpm / kmh;
+        // only a ratio that holds for half a second is a gear: a slipping clutch or converter, or a shift, sweeps through
+        // ratios and must not teach clusters of its own (manual gearboxes counted launch slip as a gear, Dec 6 2026)
+        this.steady = this.lastK && Math.abs(k - this.lastK) / this.lastK < 0.01 ? (this.steady || 0) + 1 : 0;
+        this.lastK = k;
         let c = this.cl.find((x) => Math.abs(x.k - k) / x.k < 0.05);
-        if (!c) { if (this.cl.length > 24) this.cl.sort((a, b) => b.n - a.n).pop(); c = { k, n: 0 }; this.cl.push(c); }
+        // not steady yet: a gear already learnt is still named at once (no lag after a shift), it just isn't taught
+        if (this.steady < 5) return c && c.n > 30 ? this._name(c) : null;
+        if (!c) { if (this.cl.length > 24) this.cl.sort((a, b) => b.n - a.n).pop(); c = { k, n: 0, votes: {} }; this.cl.push(c); }
         c.n++; c.k += (k - c.k) / Math.min(c.n, 50);
-        const gears = this.cl.filter((x) => x.n > 30).sort((a, b) => b.k - a.k);
-        const i = gears.findIndex((x) => Math.abs(x.k - k) / x.k < 0.05);
-        return i < 0 ? null : i + 1;
+        if (gear >= 1 && gear <= 10) c.votes[gear] = (c.votes[gear] || 0) + 1;
+        if (c.n <= 30) return null;
+        return this._name(c);
+    }
+    _name(c) {
+        const named = Object.keys(c.votes);
+        if (named.length) return Number(named.reduce((a, b) => (c.votes[b] > c.votes[a] ? b : a)));
+        // ranked without the gearbox's word: only clusters seen a fair share of the time, so the passing ratios of a
+        // slipping clutch at a launch (above 1st's) can't push every gear up by one (manual gearboxes, Dec 6 2026)
+        const most = this.cl.reduce((m, x) => Math.max(m, x.n), 0);
+        const gears = this.cl.filter((x) => x.n > 30 && x.n >= most * 0.04).sort((a, b) => b.k - a.k);
+        const i = gears.indexOf(c);
+        return i < 0 || i >= 10 ? null : i + 1;
+    }
+    /** rpm per km/h in that gear, once learnt from the gearbox's own word (the most seen cluster it named so), else null. */
+    ratio(gear) {
+        let best = null;
+        this.cl.forEach((c) => {
+            if (c.n <= 30) return;
+            const named = Object.keys(c.votes);
+            if (!named.length || Number(named.reduce((a, b) => (c.votes[b] > c.votes[a] ? b : a))) !== gear) return;
+            if (!best || c.n > best.n) best = c;
+        });
+        return best ? best.k : null;
     }
 }
 
@@ -108,6 +172,7 @@ class Car {
         this.S = Object.assign({}, SCALE, over);
         this.live = {}; this.lastCar = 0; this.listeners = [];
         this.sim = new Sim(); this.simData = this.sim.sample();
+        this.counts = {};
         this.demoActive = false; this.guess = new GearGuess();
         const sc = (k, raw) => {
             const c = this.S[k];
@@ -116,10 +181,13 @@ class Car {
         };
         const put = (k, v, tick) => {
             if (v === null || v === undefined || (typeof v === 'number' && !isFinite(v))) return;
+            if (k === 'stage' && v === 'R' && this.live.stage !== 'R') this.rAt = Date.now();   // when the reverse began
             this.live[k] = v; this.lastCar = Date.now();
+            if (k === 'gear' && v > 0) this.boxGear = true;   // the gearbox itself names gears: not a manual
+            this.counts[k] = (this.counts[k] || 0) + 1;      // readings per field, for an app's readings check
             // learned gear while driving; nothing at a standstill - the guess can't tell P, N or D
             // there, and "N" shown in park or in D was wrong
-            if (k === 'rpm' || k === 'speed') { const g = this.guess.feed(this.live.rpm, this.live.speed); if (g !== null || this.live.speed < 3) this.guessed = this.live.speed < 3 ? undefined : g; }
+            if (k === 'rpm' || k === 'speed') { const g = this.guess.feed(this.live.rpm, this.live.speed, this.live.gear); if (g !== null || this.live.speed < 3) this.guessed = this.live.speed < 3 ? undefined : g; }
             if (tick && !this.demoActive) this._emit(this.live, this.lastCar);
         };
         const watches = {};
@@ -132,9 +200,13 @@ class Car {
             add('de.bmw.infotainment.vehicle.CDS2', 'statusLateralAccelerationMassCenter', (v) => { const a = sc('accel', v.lateralAccelerationCentreOfGravity); put('gLat', a === null ? null : a / 9.80665); });
         }
         if (groups.includes('gear')) {
+            const boxSeen = [];
             add('de.bmw.infrastructure.VehicleInformation', 'statusGearboxDrive', (v) => {
                 const g = gearOf(v.statusActualGearDrive), s = stageOf(v.statusActualStageDrive);
+                const raw = [v.statusActualStageDrive, v.statusActualGearDrive];
+                if (boxSeen.length < 12 && boxSeen.indexOf(JSON.stringify(raw)) < 0) { boxSeen.push(JSON.stringify(raw)); this.log.info('gearbox: ' + JSON.stringify(raw)); }
                 if (s !== undefined) put('stage', s);
+                else this._leftR();
                 put('program', programOf(v));
                 if (g !== undefined) put('gear', g);
             });
@@ -144,7 +216,30 @@ class Car {
                 if (selSeen.length < 12 && selSeen.indexOf(String(raw)) < 0) { selSeen.push(String(raw)); this.log.info('gear selection: ' + JSON.stringify(raw)); }
                 if (!sel) return;
                 if (sel.stage !== undefined) put('stage', sel.stage);
+                else this._leftR();                                  // "N or P": surely out of reverse
                 put('gear', sel.gear);
+            });
+        }
+        // a manual's gear as the cluster shows it (group 'clusterGear'): used only while the gearbox sends no gear of its own
+        if (groups.includes('clusterGear')) {
+            const seen = [];
+            const note = (what, raw, x) => {
+                const k = what + JSON.stringify(raw);
+                if (seen.length < 24 && seen.indexOf(k) < 0) { seen.push(k); this.log.info('cluster gear (' + what + '): ' + JSON.stringify(raw) + ' -> ' + (x ? (x.stage || '') + x.gear : 'none')); }
+            };
+            add(SHOWN_GEAR[0], SHOWN_GEAR[1], (v) => {
+                const x = shownGearOf(v);
+                note('display', v && [v.dummy1, v.dummy4], x);
+                this.shown = x; this.shownAt = Date.now();
+                if (x && x.stage !== 'R') this._clusterLeftR(true, x);
+            });
+            add(DATA_GEAR[0], DATA_GEAR[1], (v) => {
+                const raw = v && v.currentGear;
+                if (raw === undefined) return;
+                const x = dataGearOf(raw);
+                note('data', raw, x);
+                this.dataGear = x; this.dataGearAt = Date.now();
+                if (x) this._clusterLeftR(false, x);
             });
         }
         if (groups.includes('condition')) add('de.bmw.infrastructure.VehicleCondition', 'VehicleCondition', (v) => put('condition', conditionOf(v && v.statusConditionVehicle)));
@@ -183,6 +278,20 @@ class Car {
         }, 50);
     }
 
+    /** A stage the gearbox can't name (manual, out of reverse): a stale R no longer stands. */
+    _leftR() { if (!this.boxGear && this.live.stage === 'R') { delete this.live.stage; if (this.live.gear === -1) delete this.live.gear; } }
+
+    /**
+     * The cluster shows the car out of reverse (a manual): the gearbox's R no longer stands, for good (it used to be
+     * dropped only while a forward gear showed, so neutral went back to R until a head unit restart: a G82 M4 6MT,
+     * Dec 15 2026). The display's own position, or a forward gear, ends it at once; DisplayDataServer's neutral only
+     * once the reverse is a moment old, in case that field reads neutral in reverse and lags the gearbox's R.
+     */
+    _clusterLeftR(display, x) {
+        if (this.boxGear || this.live.stage !== 'R') return;
+        if (display || x.gear > 0 || Date.now() - (this.rAt || 0) > R_SETTLE_MS) this._leftR();
+    }
+
     /** Has the car answered: a value arrived, or a signal's provider is available. */
     carPresent() { return this.lastCar > 0 || this.subs.some((s) => s.available); }
 
@@ -193,13 +302,6 @@ class Car {
         if (m !== this.demoMode) { this.demoMode = m; this.drove = false; }
         if (this.live.speed > 5) this.drove = true;
         return (m === 'on' && !this.drove) || (m !== 'off' && m !== 'on' && !this.carPresent() && Date.now() - this.t0 > 5000);
-    }
-
-    data() {
-        const src = this.demoActive ? this.simData : this.live;
-        const d = Object.assign({}, src, { demo: this.demoActive });
-        if (d.gear === undefined && !this.demoActive) { d.gear = this.guessed; d.gearGuessed = true; }
-        return d;
     }
 
     /**
@@ -223,6 +325,30 @@ class Car {
     }
     /** (Artura Cluster) What poll() has done: "250 answers, 0 failed". */
     polled(field) { const p = this.polls[field]; return p ? p.ok + ' answers, ' + p.failed + ' failed' : 'no'; }
+    data() {
+        const src = this.demoActive ? this.simData : this.live;
+        const d = Object.assign({}, src, { demo: this.demoActive });
+        // a gearbox that has never sent a gear (a manual): the gear the cluster shows (fields come on change, so the last
+        // one stands), else the guess below; an automatic's own gear is never replaced
+        // the newer of the two cluster fields (either can lag: both are sent on change only)
+        const shown = this.demoActive || this.boxGear ? null
+            : this.shown && this.dataGear ? ((this.dataGearAt || 0) > (this.shownAt || 0) ? this.dataGear : this.shown)
+            : this.shown || this.dataGear;
+        // a manual's gearbox may say R and then nothing it can name once out of reverse (Jason's 6MT, Dec 12 2026:
+        // stuck on R until a restart): the cluster ends it (_clusterLeftR)
+        if (shown && !(d.gear > 0) && d.stage !== 'P' && d.stage !== 'R') {
+            d.gear = shown.gear; d.gearFrom = 'cluster'; d.manual = true;
+            if (shown.stage === 'R' || shown.stage === 'N' || d.stage === undefined) d.stage = shown.stage || d.stage;
+        }
+        if (d.gear === undefined && !this.demoActive) { d.gear = this.guessed; d.gearGuessed = true; }
+        // a manual gearbox tells P / R / N / D but never the gear it is in (Dec 6 2026): while moving in drive with no
+        // gear from the car, the gear learnt from the rpm / speed ratio stands in (it holds the last one with the clutch in)
+        else if (!this.demoActive && !(d.gear > 0) && d.stage !== 'P' && d.stage !== 'R' && d.stage !== 'N' && d.speed > 8 && this.guessed > 0) { d.gear = this.guessed; d.gearGuessed = true; }
+        return d;
+    }
+
+    /** rpm per km/h in a gear, learnt while driving (GearGuess.ratio), or null. */
+    gearRatio(gear) { return this.guess.ratio(gear); }
 
     /** fn(data, tMs) per sample; fn.reset() (optional) when the source switches live<->demo. */
     onSample(fn, reset) { this.listeners.push({ fn, reset }); }

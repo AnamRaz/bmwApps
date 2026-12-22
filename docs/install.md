@@ -1,5 +1,7 @@
 # Installing Artura Cluster
 
+> In bmwApps this app is **BMW Cluster**, from the Store source **`AnamRaz/bmwApps`**, with the M8 and R8 looks added (see the [README](../README.md)). What follows is Artura Cluster's own documentation.
+
 ## Before you start
 
 - A BMW with **iDrive 7** and the fully digital cluster, with the community **mgu Store** already on the head unit.

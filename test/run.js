@@ -1,7 +1,7 @@
 'use strict';
 /**
  * Checks the built app's logic without a car: node test/run.js  (run "node bench/server.js" or the build first, it
- * makes dist/artura_cluster). Works on Node 8.16.2, the car's version.
+ * makes dist/bmw_cluster). Works on Node 8.16.2, the car's version.
  *
  * The car's signals, its control units and cluster-render are small stand-ins here; everything else is the app.
  */
@@ -10,7 +10,7 @@ const path = require('path');
 const Module = require('module');
 const EventEmitter = require('events');
 
-const SRC = path.join(__dirname, '..', 'dist', 'artura_cluster', 'source', 'javascript');
+const SRC = path.join(__dirname, '..', 'dist', 'bmw_cluster', 'source', 'javascript');
 const spec = require(path.join(SRC, 'kit', 'app-spec.json'));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -151,12 +151,12 @@ const tests = {
         const modes = { 7: 'eco', 4: 'comfort', 1: 'sport', 2: 'plus', 3: 'individual' };
         Object.keys(modes).forEach((n) => { drive(s, Number(n)); assert.strictEqual(s.dash.shown.mode, modes[n]); assert(s.cr.list('effect').length <= 10); });
         drive(s, 3);
-        Object.keys(styles.LOOKS).filter((l) => l !== 'off').forEach((l) => Object.keys(styles.PANELS).forEach((p) => [[false, false], [true, false], [false, true]].forEach((x) => {
+        Object.keys(styles.LOOKS).filter((l) => l !== 'off' && !styles.EXTERNAL[l]).forEach((l) => Object.keys(styles.PANELS).forEach((p) => [[false, false], [true, false], [false, true]].forEach((x) => {
             s.dash.apply({ lookIndividual: l, panelIndividual: p, cameraNotch: x[0], keepStrip: x[1] });
             assert.strictEqual(s.dash.shown.look, l); assert(s.cr.list('effect').length <= 10, l + ' ' + p);
         })));
         Object.keys(styles.SCHEMES).forEach((c) => s.dash.apply({ colourIndividual: c }));
-        ['look', 'speed', 'gear', 'power', 'shift', 'minimal'].forEach((centre) => Object.keys(styles.LOOKS).filter((l) => l !== 'off').forEach((l) => [false, true].forEach((cam) => {
+        ['look', 'speed', 'gear', 'power', 'shift', 'minimal'].forEach((centre) => Object.keys(styles.LOOKS).filter((l) => l !== 'off' && !styles.EXTERNAL[l]).forEach((l) => [false, true].forEach((cam) => {
             s.dash.apply({ lookIndividual: l, panelIndividual: 'bars', cameraNotch: cam, centre });
             assert.strictEqual(s.dash.shown.look, l); assert(s.cr.list('effect').length <= 10, centre + ' ' + l);
         })));
@@ -174,7 +174,7 @@ const tests = {
                 if (!art.px.equals(before)) { bad[c.id] = what; before.copy(art.px); }
             });
         };
-        Object.keys(styles.LOOKS).filter((l) => l !== 'off').forEach((l) => Object.keys(styles.PANELS).forEach((p) => [[false, false], [true, false], [false, true]].forEach((x) => ['gear', 'speed'].forEach((big) => {
+        Object.keys(styles.LOOKS).filter((l) => l !== 'off' && !styles.EXTERNAL[l]).forEach((l) => Object.keys(styles.PANELS).forEach((p) => [[false, false], [true, false], [false, true]].forEach((x) => ['gear', 'speed'].forEach((big) => {
             s.dash.apply({ lookIndividual: l, panelIndividual: p, cameraNotch: x[0], keepStrip: x[1], centre: big });
             check([l, p].concat(x, big).join(' '));
         }))));
@@ -271,7 +271,7 @@ const tests = {
     'any right panel fits any look': async () => {
         const s = dash({ sweep: false, show48: true, fuelRow: 'on' }), bad = []; drive(s, 3); rpm(s, 3000);
         s.feed('de.bmw.infotainment.vehicle.TPMS', 'statusTyrePressure', { actualValuePressureTyreFLH: 24, actualValuePressureTyreFRH: 24, actualValuePressureTyreRLH: 26, actualValuePressureTyreRRH: 26 });
-        Object.keys(styles.LOOKS).filter((l) => l !== 'off').forEach((l) => Object.keys(styles.RIGHTS).forEach((r) => [[false, false], [true, false], [false, true]].forEach((x) => {
+        Object.keys(styles.LOOKS).filter((l) => l !== 'off' && !styles.EXTERNAL[l]).forEach((l) => Object.keys(styles.RIGHTS).forEach((r) => [[false, false], [true, false], [false, true]].forEach((x) => {
             s.dash.apply({ lookIndividual: l, rightIndividual: r, cameraNotch: x[0], keepStrip: x[1] });
             const sc = s.dash.shown.sc, art = s.dash.art, name = [l, r].concat(x).join(' '), cells = sc.cells.filter((c) => c.x > 1200);
             assert.strictEqual(!!sc.bars, r !== 'off', name); assert(s.cr.list('effect').length <= 10, name);
@@ -401,7 +401,7 @@ const tests = {
     },
     'one-byte pictures have whole words a line, as the cluster reads them': async () => {
         const s = dash({ show48: true, fuelRow: 'on' }); rpm(s, 2000);
-        Object.keys(styles.LOOKS).filter((l) => l !== 'off').forEach((l) => ['gear', 'speed'].forEach((big) => { drive(s, 3); s.dash.apply({ lookIndividual: l, centre: big }); }));
+        Object.keys(styles.LOOKS).filter((l) => l !== 'off' && !styles.EXTERNAL[l]).forEach((l) => ['gear', 'speed'].forEach((big) => { drive(s, 3); s.dash.apply({ lookIndividual: l, centre: big }); }));
         for (let i = 0; i < 12; i++) { rpm(s, 2000 + i * 100); oil(s, 60 + i * 5); await sleep(60); }
         assert(s.cr.rects >= 3, s.cr.rects + ' pieces'); clean(s);
     },
@@ -637,6 +637,15 @@ const tests = {
     'a preview ends by itself or with the next drive mode': async () => {
         const s = dash(); drive(s, 4); s.dash.show('individual', 60000); assert.strictEqual(s.dash.shown.mode, 'individual');
         drive(s, 7); assert.strictEqual(s.dash.shown.mode, 'eco'); clean(s);
+    },
+    'bmwApps: M8 and R8 go to the M8 Cluster engine, and the dash draws nothing meanwhile': async () => {
+        const s = dash(), seen = []; s.dash.external = (look) => seen.push(look); rpm(s, 2000); drive(s, 3);
+        s.dash.apply({ lookIndividual: 'r8' });
+        assert.strictEqual(seen[seen.length - 1], 'r8'); assert.strictEqual(s.cr.list('effect').length, 0, 'the dash still draws');
+        s.dash.apply({ lookIndividual: 'm8' }); assert.strictEqual(seen[seen.length - 1], 'm8');
+        s.dash.apply({ lookIndividual: 'sport' });
+        assert.strictEqual(seen[seen.length - 1], null); assert.strictEqual(s.dash.shown.look, 'sport'); assert(s.cr.list('effect').length > 0);
+        clean(s);
     },
     'time zones': () => { assert.strictEqual(tz.offset(330), 330); assert(Object.keys(tz.ZONES).every((z) => typeof tz.offset(Number(z)) === 'number')); },
 };
